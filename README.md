@@ -54,6 +54,9 @@ API documentation: `http://127.0.0.1:8000/docs`
 | POST | `/carts/{cart_id}/checkout` | Place an order using the displayed total as `expected_total` |
 | GET | `/orders` | View your order history |
 | GET | `/orders/{order_id}` | View one of your saved orders |
+| GET | `/reports/revenue` | View revenue by restaurant as an admin |
+| GET | `/reports/top-items` | View most-ordered items from delivered orders as an admin |
+| GET | `/reports/order-counts` | View counts for all order statuses as an admin |
 | GET | `/docs` | View the FastAPI API documentation |
 
 **Registration and sign-in:**
@@ -90,6 +93,14 @@ Later runs keep existing data and passwords. Press Ctrl+C to stop. For custom ac
 You can also sign in through the frontend's Captain's Log. Admins and staff can enable Fleet Admiral Mode under Find Grub; available controls follow their role and restaurant assignments. See the [frontend guide](frontend/README.md) for the customer and management flows. Refreshing the frontend requires signing in again.
 
 For permissions routes can use `Depends(get_current_admin)` or `Depends(get_restaurant_manager)` from `app/api/dependencies.py`. Services can use `require_owner(account, customer_id)` from `app/services/permissions.py`. Map ownership failures to 404. Invalid tokens return 401 and blocked access returns 403.
+
+**Admin reports:**
+
+Reports require an active admin and read saved orders without changing them.
+Revenue and top items count delivered orders only; status counts include all six
+statuses, including cancelled, with zeros where needed. Empty reports return `[]`
+or zero counts. Saved names and prices are used, so later menu edits do not change
+the results. See `/docs` for response fields and sorting rules.
 
 **Data storage:**  
 Restaurants are saved in `data/restaurants.json`, menus in `data/menu_items.json`, accounts in `data/accounts.json`, and carts and orders together in `data/shopping.json`. The included accounts file starts as an empty JSON list. To change the folder before starting the app:
