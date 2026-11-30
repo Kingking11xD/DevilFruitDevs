@@ -111,6 +111,23 @@ def test_delivery_repo_rejects_duplicate(shopping_path: Path) -> None:
     assert len(repo.get_all()) == 1
 
 
+@pytest.mark.parametrize("order_id", ["1", True, 1.0])
+def test_delivery_repo_rejects_invalid_order_id_types(
+        shopping_path: Path, order_id
+) -> None:
+    """Test that invalid order ID types cannot bypass validation."""
+    repo = DeliveryRepo(shopping_path)
+    repo.create(1)
+
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(ValidationError):
+        repo.create(order_id)
+
+    assert shopping_path.read_bytes() == before
+    assert len(repo.get_all()) == 1
+
+
 def test_delivery_repo_invalid_order_id(shopping_path: Path) -> None:
     """Test that an invalid order ID is rejected before saving."""
     repo = DeliveryRepo(shopping_path)

@@ -41,10 +41,17 @@ def test_valid_delivery_with_driver(status: str) -> None:
     [
         ("id", 0),
         ("id", -1),
+        ("id", "1"),
+        ("id", True),
         ("order_id", 0),
         ("order_id", -1),
+        ("order_id", "1"),
+        ("order_id", True),
+        ("order_id", 1.0),
         ("driver_id", 0),
         ("driver_id", -1),
+        ("driver_id", "2"),
+        ("driver_id", True),
         ("status", "invalid"),
     ],
 )

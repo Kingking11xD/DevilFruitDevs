@@ -13,9 +13,9 @@ DeliveryStatus = Literal[
 
 class Delivery(BaseModel):
     """Represent a delivery associated with an order."""
-    id: int = Field(gt=0)
-    order_id: int = Field(gt=0)
-    driver_id: int | None = Field(gt=0)
+    id: int = Field(strict=True, gt=0)
+    order_id: int = Field(strict=True, gt=0)
+    driver_id: int | None = Field(strict=True, gt=0)
     status: DeliveryStatus
 
     @model_validator(mode="after")

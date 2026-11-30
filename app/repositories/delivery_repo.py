@@ -20,15 +20,15 @@ class DeliveryRepo:
         """Return all deliveries."""
         shopping = read_shopping(self.file_path)
         return shopping["deliveries"]
-    
+
     def get_by_id(self, delivery_id: int) -> dict[str, Any] | None:
         """Return a delivery by ID, or None if not found."""
         for delivery in self.get_all():
             if delivery["id"] == delivery_id:
                 return delivery
-            
+
         return None
-    
+
     def get_by_order_id(self, order_id: int) -> dict[str, Any] | None:
         """Return a delivery associated with an order."""
         for delivery in self.get_all():
@@ -42,10 +42,6 @@ class DeliveryRepo:
         def add(shopping: dict[str, Any]) -> dict[str, Any]:
             deliveries = shopping["deliveries"]
 
-            for delivery in deliveries:
-                if delivery["order_id"] == order_id:
-                    raise DeliveryExistsError("Delivery already exists for this order")
-
             new_id = max((delivery["id"] for delivery in deliveries), default=0) + 1
 
             delivery = Delivery(
@@ -54,6 +50,10 @@ class DeliveryRepo:
                 driver_id=None,
                 status="pending",
             ).model_dump()
+
+            for existing in deliveries:
+                if existing["order_id"] == delivery["order_id"]:
+                    raise DeliveryExistsError("Delivery already exists for this order")
 
             deliveries.append(delivery)
             return delivery

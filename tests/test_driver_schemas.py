@@ -23,10 +23,15 @@ def test_valid_driver(active: bool) -> None:
     [
         ("id", 0),
         ("id", -1),
+        ("id", "1"),
+        ("id", True),
         ("name", ""),
         ("name", "a" * 101),
         ("active", None),
         ("active", "invalid"),
+        ("active", "true"),
+        ("active", "yes"),
+        ("active", 1),
     ],
 )
 def test_invalid_driver_fields(field: str, value) -> None:
