@@ -1,0 +1,61 @@
+from pathlib import Path
+from typing import Any
+
+from app. repositories.json_store import data_path, read_shopping, update_shopping
+from app. schemas. delivery import Delivery
+
+
+class DeliveryExistsError(Exception):
+    """A delivery already exists for the order."""
+
+
+class DeliveryRepo:
+    """Manage deliveries stored in the shared shopping JSON file."""
+    def __init__(self, file_path: str | Path | None = None) -> None:
+        self.file_path = (
+            Path(file_path) if file_path is not None else data_path("shopping.json")
+        )
+
+    def get_all(self) -> list[dict[str, Any]]:
+        """Return all deliveries."""
+        shopping = read_shopping(self.file_path)
+        return shopping["deliveries"]
+    
+    def get_by_id(self, delivery_id: int) -> dict[str, Any] | None:
+        """Return a delivery by ID, or None if not found."""
+        for delivery in self.get_all():
+            if delivery["id"] == delivery_id:
+                return delivery
+            
+        return None
+    
+    def get_by_order_id(self, order_id: int) -> dict[str, Any] | None:
+        """Return a delivery associated with an order."""
+        for delivery in self.get_all():
+            if delivery["order_id"] == order_id:
+                return delivery
+
+        return None
+
+    def create(self, order_id: int) -> dict[str, Any]:
+        """Create and save a pending delivery for an order."""
+        def add(shopping: dict[str, Any]) -> dict[str, Any]:
+            deliveries = shopping["deliveries"]
+
+            for delivery in deliveries:
+                if delivery["order_id"] == order_id:
+                    raise DeliveryExistsError("Delivery already exists for this order")
+
+            new_id = max((delivery["id"] for delivery in deliveries), default=0) + 1
+
+            delivery = Delivery(
+                id=new_id,
+                order_id=order_id,
+                driver_id=None,
+                status="pending",
+            ).model_dump()
+
+            deliveries.append(delivery)
+            return delivery
+
+        return update_shopping(self.file_path, add)
