@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.api.dependencies import get_current_account
 from app.api.routes.deliveries import get_delivery_service, router
 from app.repositories.delivery_repo import DeliveryRepo
+from app.repositories import json_store
 from app.services.delivery_service import DeliveryService
 
 
@@ -205,3 +206,24 @@ def test_delivery_storage_error(
         assert path.read_text(encoding="utf-8") == "[]"
     else:
         assert not path.exists()
+
+
+def test_delivery_failed_save(
+        signed_in: TestClient,
+        shopping_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that a failed delivery save returns 500 and preserves data."""
+    before = shopping_path.read_bytes()
+
+    def fail_replace(source, destination) -> None:
+        raise OSError("Simulated save failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json_store.os, "replace", fail_replace)
+
+        response = signed_in.post("/orders/1/delivery")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Delivery could not be saved"
+    assert shopping_path.read_bytes() == before
