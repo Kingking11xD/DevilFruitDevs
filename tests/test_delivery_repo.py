@@ -1,0 +1,274 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from app.repositories.delivery_repo import DeliveryExistsError, DeliveryRepo
+from app.repositories import json_store
+
+
+@pytest.fixture
+def shopping_path(tmp_path: Path) -> Path:
+    """Create a temporary shopping file."""
+    path = tmp_path / "shopping.json"
+    shopping = {
+        "carts": [{"id": 1}],
+        "orders": [{"id": 1}, {"id": 2}],
+        "deliveries": [],
+    }
+    path.write_text(json.dumps(shopping), encoding="utf-8")
+    return path
+
+
+def test_delivery_repo_create(shopping_path: Path) -> None:
+    """Test that a pending delivery is created and saved."""
+    repo = DeliveryRepo(shopping_path)
+
+    delivery = repo.create(1)
+
+    expected = {
+        "id": 1,
+        "order_id": 1,
+        "driver_id": None,
+        "status": "pending",
+    }
+
+    assert delivery == expected
+    assert repo.get_all() == [expected]
+
+    saved = json.loads(shopping_path.read_text(encoding="utf-8"))
+    assert saved["deliveries"] == [expected]
+
+
+def test_delivery_repo_get_all(shopping_path: Path) -> None:
+    """Test that all deliveries are retrieved."""
+    repo = DeliveryRepo(shopping_path)
+
+    assert repo.get_all() == []
+
+    first = repo.create(1)
+    second = repo.create(2)
+
+    assert repo.get_all() == [first, second]
+
+
+def test_delivery_repo_get_by_id(shopping_path: Path) -> None:
+    """Test retrieval by delivery ID."""
+    repo = DeliveryRepo(shopping_path)
+    delivery = repo.create(1)
+
+    assert repo.get_by_id(delivery["id"]) == delivery
+    assert repo.get_by_id(99) is None
+
+
+def test_delivery_repo_get_by_order_id(shopping_path: Path) -> None:
+    """Test retrieval by order ID."""
+    repo = DeliveryRepo(shopping_path)
+    delivery = repo.create(2)
+
+    assert repo.get_by_order_id(2) == delivery
+    assert repo.get_by_order_id(99) is None
+
+
+def test_delivery_repo_assigns_next_id(shopping_path: Path) -> None:
+    """Test that a delivery gets an ID higher than existing IDs."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["deliveries"] = [
+        {
+            "id": 2,
+            "order_id": 1,
+            "driver_id": None,
+            "status": "pending",
+        },
+        {
+            "id": 7,
+            "order_id": 2,
+            "driver_id": None,
+            "status": "pending",
+        },
+    ]
+    shopping["orders"].append({"id": 3})
+    shopping_path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    repo = DeliveryRepo(shopping_path)
+
+    assert repo.create(3)["id"] == 8
+
+
+def test_delivery_repo_rejects_duplicate(shopping_path: Path) -> None:
+    """Test that an order cannot have multiple deliveries."""
+    repo = DeliveryRepo(shopping_path)
+    repo.create(1)
+
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(DeliveryExistsError):
+        repo.create(1)
+
+    assert shopping_path.read_bytes() == before
+    assert len(repo.get_all()) == 1
+
+
+@pytest.mark.parametrize("order_id", ["1", True, 1.0])
+def test_delivery_repo_rejects_invalid_order_id_types(
+        shopping_path: Path, order_id
+) -> None:
+    """Test that invalid order ID types cannot bypass validation."""
+    repo = DeliveryRepo(shopping_path)
+    repo.create(1)
+
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(ValidationError):
+        repo.create(order_id)
+
+    assert shopping_path.read_bytes() == before
+    assert len(repo.get_all()) == 1
+
+
+def test_delivery_repo_invalid_order_id(shopping_path: Path) -> None:
+    """Test that an invalid order ID is rejected before saving."""
+    repo = DeliveryRepo(shopping_path)
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(ValidationError):
+        repo.create(0)
+
+    assert shopping_path.read_bytes() == before
+
+
+def test_delivery_repo_preserves_carts_and_orders(
+        shopping_path: Path
+) -> None:
+    """Test that creating a delivery preserves carts and orders."""
+    repo = DeliveryRepo(shopping_path)
+    before = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    repo.create(1)
+
+    after = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    assert after["carts"] == before["carts"]
+    assert after["orders"] == before["orders"]
+
+
+def test_delivery_repo_m2_compatibility(tmp_path: Path) -> None:
+    """Test that deliveries can be added to an M2 shopping file."""
+    path = tmp_path / "shopping.json"
+    shopping = {
+        "carts": [{"id": 1}],
+        "orders": [{"id": 1}],
+    }
+    path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    repo = DeliveryRepo(path)
+
+    assert repo.get_all() == []
+
+    delivery = repo.create(1)
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+
+    assert saved["carts"] == shopping["carts"]
+    assert saved["orders"] == shopping["orders"]
+    assert saved["deliveries"] == [delivery]
+
+
+def test_delivery_repo_read_keeps_data(shopping_path: Path) -> None:
+    """Test that reading deliveries does not modify saved data."""
+    repo = DeliveryRepo(shopping_path)
+    repo.create(1)
+
+    before = shopping_path.read_bytes()
+
+    repo.get_all()
+    repo.get_by_id(1)
+    repo.get_by_order_id(1)
+
+    assert shopping_path.read_bytes() == before
+
+
+def test_delivery_repo_missing_file(tmp_path: Path) -> None:
+    """Test that a missing shopping file raises an error."""
+    repo = DeliveryRepo(tmp_path / "missing.json")
+
+    with pytest.raises(FileNotFoundError):
+        repo.get_all()
+
+
+@pytest.mark.parametrize(
+    "shopping",
+    [
+        [],
+        {"carts": [], "orders": [], "deliveries": "invalid"},
+        {"carts": [], "orders": [], "deliveries": [1]},
+    ],
+)
+def test_delivery_repo_invalid_structure(
+        tmp_path: Path, shopping
+) -> None:
+    """Test that invalid shopping structures are rejected."""
+    path = tmp_path / "shopping.json"
+    path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    repo = DeliveryRepo(path)
+
+    with pytest.raises(ValueError):
+        repo.get_all()
+
+
+def test_delivery_repo_failed_save(
+        shopping_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test that a failed save leaves existing data unchanged."""
+    repo = DeliveryRepo(shopping_path)
+    repo.create(1)
+
+    before = shopping_path.read_bytes()
+
+    def fail_replace(source, destination) -> None:
+        raise OSError("Simulated save failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json_store.os, "replace", fail_replace)
+
+        with pytest.raises(OSError):
+            repo.create(2)
+
+    assert shopping_path.read_bytes() == before
+    assert list(shopping_path.parent.iterdir()) == [shopping_path]
+    assert len(repo.get_all()) == 1
+    assert repo.get_by_order_id(2) is None
+
+
+def test_delivery_repo_concurrent_creation(shopping_path: Path) -> None:
+    """Test that concurrent creation cannot produce duplicate deliveries."""
+    repo = DeliveryRepo(shopping_path)
+
+    def create_delivery() -> bool:
+        try:
+            repo.create(1)
+            return True
+        except DeliveryExistsError:
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(create_delivery)
+        second = executor.submit(create_delivery)
+
+        results = [first.result(), second.result()]
+
+    assert results.count(True) == 1
+    assert results.count(False) == 1
+    assert len(repo.get_all()) == 1
+
+
+def test_delivery_repo_default_path_uses_data_dir(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test that the repository uses the configured data directory."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+
+    assert DeliveryRepo().file_path == tmp_path / "shopping.json"

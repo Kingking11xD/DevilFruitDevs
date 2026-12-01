@@ -27,7 +27,7 @@ def _locked() -> Iterator[None]:
             yield
         finally:
             _lock_owner = None
-            
+
 def data_path(filename: str) -> Path:
     folder = Path(os.environ.get("DATA_DIR", "data"))
     if not folder.is_absolute():
@@ -56,8 +56,13 @@ def _read_shopping(path: Path) -> dict[str, list[dict]]:
     if not isinstance(shopping, dict):
         raise ValueError("Expected a JSON shopping object")
 
-    if set(shopping) != {"carts", "orders"}:
-        raise ValueError("Expected carts and orders in shopping data")
+    if set(shopping) not in (
+        {"carts", "orders"},
+        {"carts", "orders", "deliveries"},
+    ):
+        raise ValueError("Expected carts, orders, and optional deliveries in shopping data")
+
+    shopping.setdefault("deliveries", [])
 
     for records in shopping.values():
         if not isinstance(records, list):
@@ -99,7 +104,7 @@ def read_records(path: str | Path) -> list[dict]:
         return _read(path)
 
 def read_shopping(path: str | Path) -> dict[str, list[dict]]:
-    """Safely read and return the shopping cart and order data."""
+    """Safely read and return shopping data."""
     path = Path(path).resolve()
 
     with _locked():
@@ -122,7 +127,7 @@ def update_shopping(
         path: str | Path,
         change: Callable[[dict[str, list[dict]]], Any],
 ) -> Any:
-    """Safely update and save shopping cart and order data."""
+    """Safely update and save shopping data."""
     path = Path(path).resolve()
 
     with _locked():
@@ -140,11 +145,10 @@ def run_checkout_transaction(
     """Read related data, run a checkout change and save shopping data atomically."""
     shopping_path = Path(shopping_path).resolve()
     resolved_paths = {name: Path(path).resolve() for name, path in reference_paths.items()}
- 
+
     with _locked():
         references = {name: _read(path) for name, path in resolved_paths.items()}
         shopping = _read_shopping(shopping_path)
         result = change(shopping, references)
         _save(shopping_path, shopping)  # Order and closed cart are written in one replacement
         return result
- 

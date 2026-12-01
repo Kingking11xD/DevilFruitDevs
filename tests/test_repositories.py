@@ -10,6 +10,7 @@ from app.repositories.json_store import (
     read_records,
     update_records,
     update_shopping,
+    read_shopping,
 )
 from app.repositories.restaurant_repo import RestaurantRepo
 from app.repositories.menu_repo import MenuRepo
@@ -446,6 +447,8 @@ def test_cart_repo_invalid_structure(tmp_path: Path) -> None:
         {"carts": "hello", "orders": []},
         {"carts": [1], "orders": []},
         {"carts": [], "orders": [1]},
+        {"carts": [], "orders": [], "deliveries": "hello"},
+        {"carts": [], "orders": [], "deliveries": [1]},
     ],
 )
 def test_cart_repo_invalid_shopping_data(tmp_path: Path, shopping: dict) -> None:
@@ -457,6 +460,60 @@ def test_cart_repo_invalid_shopping_data(tmp_path: Path, shopping: dict) -> None
 
     with pytest.raises(ValueError):
         repo.get_all()
+
+
+def test_read_shopping_m2_compatibility(tmp_path: Path) -> None:
+    """Test that M2 shopping data loads with an empty delivery list."""
+    path = tmp_path / "shopping.json"
+    shopping = {
+        "carts": [{"id": 1}],
+        "orders": [{"id": 2}],
+    }
+    path.write_text(json.dumps(shopping), encoding="utf-8")
+    before = path.read_bytes()
+
+    assert read_shopping(path) == {
+        "carts": [{"id": 1}],
+        "orders": [{"id": 2}],
+        "deliveries": [],
+    }
+    assert path.read_bytes() == before
+
+
+def test_read_shopping_with_deliveries(tmp_path: Path) -> None:
+    """Test that shopping data with deliveries can be read."""
+    path = tmp_path / "shopping.json"
+    shopping = {
+        "carts": [],
+        "orders": [{"id": 1}],
+        "deliveries": [{"id": 1, "order_id": 1}],
+    }
+    path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    assert read_shopping(path) == shopping
+
+
+def test_update_shopping_preserves_deliveries(tmp_path: Path) -> None:
+    """Test that updating carts preserves orders and deliveries."""
+    path = tmp_path / "shopping.json"
+    shopping = {
+        "carts": [],
+        "orders": [{"id": 1}],
+        "deliveries": [{"id": 1, "order_id": 1}],
+    }
+    path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    def add_cart(shopping: dict) -> None:
+        shopping["carts"].append({"id": 1})
+
+    update_shopping(path, add_cart)
+
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "carts": [{"id": 1}],
+        "orders": [{"id": 1}],
+        "deliveries": [{"id": 1, "order_id": 1}],
+    }
+
 
 def test_shopping_failed_save_keeps_data(tmp_path: Path) -> None:
     """Test that a failed shopping update does not change saved data."""

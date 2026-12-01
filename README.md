@@ -88,7 +88,7 @@ For a local demo, activate your Python environment, stop any running backend, an
 python setup_demo_account.py --demo
 ```
 
-Use this instead of the normal backend startup command. It prepares data in `.devilfruitdevs-demo` inside your user folder and starts the backend automatically. Missing shopping storage starts with empty carts and orders; existing data is preserved. No `DATA_DIR` setup is needed. Start the frontend in a second terminal using the commands above.
+Use this instead of the normal backend startup command. It prepares data in `.devilfruitdevs-demo` inside your user folder and starts the backend automatically. Missing shopping storage starts with empty carts, orders, and deliveries. Seeded drivers are copied into the demo data folder if the driver file is missing. Existing data is preserved. No `DATA_DIR` setup is needed. Start the frontend in a second terminal using the commands above.
 
 On the first run, choose a 12-128 character password and enter it twice. Password typing shows stars on Python 3.14+ and stays hidden on older versions. Open `http://127.0.0.1:8000/docs` and use `POST /auth/login` with `bulma@email.com` (admin) or `vegeta@email.com` (restaurant user) and that password. Vegeta is assigned to the first restaurant in the demo data.
 
@@ -107,13 +107,13 @@ or zero counts. Saved names and prices are used, so later menu edits do not chan
 the results. See `/docs` for response fields and sorting rules.
 
 **Data storage:**  
-Restaurants are saved in `data/restaurants.json`, menus in `data/menu_items.json`, accounts in `data/accounts.json`, and carts and orders together in `data/shopping.json`. The included accounts file starts as an empty JSON list. To change the folder before starting the app:
+Restaurants are saved in `data/restaurants.json`, menus in `data/menu_items.json`, accounts in `data/accounts.json`, and carts, orders and deliveries together in `data/shopping.json`. Seeded drivers are stored in `data/drivers.json`. The included accounts file starts as an empty JSON list. To change the folder before starting the app:
 
 ```powershell
 $env:DATA_DIR = "C:\path\to\data"
 ```
 
-The selected folder must already contain the required JSON files. For a new accounts file, use `[]`; an empty shopping file uses `{"carts": [], "orders": []}`. Do not replace existing data. Missing or invalid files cause an error instead of resetting saved data.
+The selected folder must already contain the required JSON files. For a new accounts file, use `[]`; an empty shopping file uses `{"carts": [], "orders": [], "deliveries": []}`. Existing M2 shopping files without a deliveries field are still supported. Do not replace existing data. Missing or invalid files cause an error instead of resetting saved data.
 
 **Run tests from project root with the virtual environment active:**\
 python -m pytest -v
@@ -136,6 +136,7 @@ root/
 │   ├── accounts.json
 │   ├── restaurants.json
 │   ├── menu_items.json
+│   ├── drivers.json
 │   └── shopping.json
 ├── docs/
 │   ├── m1-design.md

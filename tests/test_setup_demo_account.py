@@ -103,6 +103,8 @@ def test_demo_mode(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seed.mkdir()
     (seed / "restaurants.json").write_text('[{"id": 17}]', encoding="utf-8")
     (seed / "menu_items.json").write_text("[]", encoding="utf-8")
+    drivers = [{"id": 1, "name": "Sanji", "active": True}]
+    (seed / "drivers.json").write_text(json.dumps(drivers), encoding="utf-8")
     demo_dir = data_dir / "demo"
     monkeypatch.setattr(setup_demo_account, "PROJECT_ROOT", data_dir)
     monkeypatch.setattr(setup_demo_account, "DEMO_DIR", demo_dir)
@@ -123,8 +125,15 @@ def test_demo_mode(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert vegeta["role"] == "restaurant_user"
     assert vegeta["managed_restaurant_ids"] == [17]
     shopping = demo_dir / "shopping.json"
-    assert json.loads(shopping.read_text(encoding="utf-8")) == {"carts": [], "orders": []}
+    assert json.loads(shopping.read_text(encoding="utf-8")) == {"carts": [], "orders": [], "deliveries": []}
+    assert json.loads(
+        (demo_dir / "drivers.json").read_text(encoding="utf-8")
+    ) == drivers
     shopping.write_text('{"carts": [{"id": 7}], "orders": [{"id": 8}]}', encoding="utf-8")
+    drivers[0]["active"] = False
+    (demo_dir / "drivers.json").write_text(
+        json.dumps(drivers), encoding="utf-8"
+    )
     before = {path.name: path.read_bytes() for path in demo_dir.iterdir()}
 
     def unexpected_password(prompt: str, *, echo_char: str | None = None) -> str:
