@@ -130,6 +130,10 @@ def test_demo_mode(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         (demo_dir / "drivers.json").read_text(encoding="utf-8")
     ) == drivers
     shopping.write_text('{"carts": [{"id": 7}], "orders": [{"id": 8}]}', encoding="utf-8")
+    drivers[0]["active"] = False
+    (demo_dir / "drivers.json").write_text(
+        json.dumps(drivers), encoding="utf-8"
+    )
     before = {path.name: path.read_bytes() for path in demo_dir.iterdir()}
 
     def unexpected_password(prompt: str, *, echo_char: str | None = None) -> str:

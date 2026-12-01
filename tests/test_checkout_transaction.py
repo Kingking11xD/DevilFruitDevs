@@ -69,6 +69,32 @@ def test_checkout_saves_order_and_closes_cart_together(files: dict[str, Path]) -
     assert order["total"] == 2500
 
 
+def test_checkout_preserves_deliveries(files: dict[str, Path]) -> None:
+    """Test that checkout preserves existing delivery records."""
+    shopping = json.loads(files["shopping"].read_text(encoding="utf-8"))
+    shopping["orders"] = [{"id": 1}]
+    deliveries = [
+        {
+            "id": 1,
+            "order_id": 1,
+            "driver_id": 2,
+            "status": "assigned",
+        }
+    ]
+    shopping["deliveries"] = deliveries
+    write_json(files["shopping"], shopping)
+
+    order = run_checkout_transaction(
+        files["shopping"], references_for(files), place_order
+    )
+
+    saved = json.loads(files["shopping"].read_text(encoding="utf-8"))
+
+    assert saved["deliveries"] == deliveries
+    assert saved["orders"] == [{"id": 1}, order]
+    assert saved["carts"][0]["status"] == "closed"
+
+
 def test_checkout_receives_reference_data(files: dict[str, Path]) -> None:
     """Test that checkout can read accounts and menu items while the lock is held."""
     received = {}
