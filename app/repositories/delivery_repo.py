@@ -42,7 +42,12 @@ class DeliveryRepo:
             self, order_id: int,
             check_order: Callable[[dict[str, Any] | None], None] | None = None
     ) -> dict[str, Any]:
-        """Create a pending delivery with optional order validation."""
+        """Create a pending delivery with optional order validation.
+
+        The check_order callback runs inside the storage lock.
+        It should raise an exception if the order is ineligible and
+        must not call repository or storage methods that acquire the lock.
+        """
         def add(shopping: dict[str, Any]) -> dict[str, Any]:
             deliveries = shopping["deliveries"]
 
