@@ -6,8 +6,6 @@ import {
   RestaurantQueryParams,
 } from "../types/restaurant";
 
-const API_BASE_URL = "http://127.0.0.1:8000";
-
 export async function fetchRestaurants(
   params?: RestaurantQueryParams
 ): Promise<Restaurant[]> {
@@ -15,7 +13,7 @@ export async function fetchRestaurants(
   if (params?.search) query.append("search", params.search);
   if (params?.cuisine) query.append("cuisine", params.cuisine);
 
-  const url = `${API_BASE_URL}/restaurants${query.toString() ? `?${query.toString()}` : ""}`;
+  const url = `/restaurants${query.toString() ? `?${query.toString()}` : ""}`;
   const response = await fetch(url);
 
   if (!response.ok) {
@@ -25,7 +23,7 @@ export async function fetchRestaurants(
 }
 
 export async function fetchRestaurantById(id: number): Promise<Restaurant> {
-  const response = await fetch(`${API_BASE_URL}/restaurants/${id}`);
+  const response = await fetch(`/restaurants/${id}`);
   if (!response.ok) {
     throw new Error(`Restaurant with ID ${id} not found.`);
   }
@@ -33,7 +31,7 @@ export async function fetchRestaurantById(id: number): Promise<Restaurant> {
 }
 
 export async function createRestaurant(data: RestaurantCreate, token: string): Promise<Restaurant> {
-  const response = await fetch(`${API_BASE_URL}/restaurants`, {
+  const response = await fetch('/restaurants', {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify(data),
@@ -60,7 +58,7 @@ export async function updateRestaurant(
   changes: RestaurantUpdate,
   token: string
 ): Promise<Restaurant> {
-  const response = await fetch(`${API_BASE_URL}/restaurants/${id}`, {
+  const response = await fetch(`/restaurants/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify(changes),

@@ -1,0 +1,23 @@
+[
+  {
+    "id": 1,
+    "name": "Sushi kawa",
+    "cuisine": "Japanese",
+    "address": "Dressrosa",
+    "active": true
+  },
+  {
+    "id": 2,
+    "name": "Cantina del Centro",
+    "cuisine": "Mexican",
+    "address": "9001 Vegeta Drive",
+    "active": true
+  },
+  {
+    "id": 3,
+    "name": "Barrate",
+    "cuisine": "Fish",
+    "address": "East blue",
+    "active": true
+  }
+]

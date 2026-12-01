@@ -13,6 +13,7 @@ from app.api.routes.checkout import router as checkout_router
 from app.api.routes.deliveries import router as deliveries_router
 
 from app.api.routes.orders import router as orders_router
+from app.api.routes.reports import router as reports_router
 app = FastAPI()
 
 
@@ -48,3 +49,4 @@ app.include_router(carts_router)
 app.include_router(checkout_router)
 app.include_router(orders_router)
 app.include_router(deliveries_router)
+app.include_router(reports_router)
