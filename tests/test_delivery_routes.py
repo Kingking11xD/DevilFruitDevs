@@ -88,7 +88,7 @@ def test_delivery_requires_authentication(
     assert shopping_path.read_bytes() == before
 
 
-@pytest.mark.parametrize("role", ["customer", "restaurant"])
+@pytest.mark.parametrize("role", ["customer", "restaurant_user"])
 def test_delivery_rejects_non_admin(
         app: FastAPI, shopping_path: Path, role: str
 ) -> None:
