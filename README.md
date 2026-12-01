@@ -4,6 +4,10 @@ Food Delivery Application\
 Team Name: DevilFruitDevs\
 Python Version Requirement: 3.10 or above
 
+**Docker deployment:** See [the Docker guide](docs/milestone3/README.md) for loading
+the supplied frontend/backend images, starting the app, demo credentials and
+checking persistent data.
+
 **Set up from project root:**\
 Virtual environment setup: python -m venv .venv \
 .venv\Scripts\Activate.ps1\

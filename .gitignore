@@ -6,3 +6,8 @@ __pycache__/
 data/test_*.json
 .DS_Store
 .vscode/.coverage
+
+# Exported Docker images are distributed separately from source control.
+/docs/milestone3/*.tar
+/frontend-m3.tar
+/backend-m3.tar

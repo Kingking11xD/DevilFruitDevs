@@ -1,0 +1,22 @@
+FROM python:3.13-slim-bookworm
+
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.revision=$VCS_REF
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DATA_DIR=/data
+
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
+RUN useradd --uid 10001 --create-home app
+COPY app/ ./app/
+COPY main.py ./
+# Docker copies these files into a new empty named volume on first use.
+COPY --chown=app:app docs/milestone3/data/ /data/
+USER app
+
+EXPOSE 8000
+CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
