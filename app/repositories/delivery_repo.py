@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -37,8 +38,11 @@ class DeliveryRepo:
 
         return None
 
-    def create(self, order_id: int) -> dict[str, Any]:
-        """Create and save a pending delivery for an order."""
+    def create(
+            self, order_id: int,
+            check_order: Callable[[dict[str, Any] | None], None] | None = None
+    ) -> dict[str, Any]:
+        """Create a pending delivery with optional order validation."""
         def add(shopping: dict[str, Any]) -> dict[str, Any]:
             deliveries = shopping["deliveries"]
 
@@ -50,6 +54,14 @@ class DeliveryRepo:
                 driver_id=None,
                 status="pending",
             ).model_dump()
+
+            if check_order is not None:
+                order = next(
+                    (order for order in shopping["orders"]
+                        if order["id"] == order_id),
+                    None,
+                )
+                check_order(order)
 
             for existing in deliveries:
                 if existing["order_id"] == delivery["order_id"]:
