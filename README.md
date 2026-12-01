@@ -54,6 +54,7 @@ API documentation: `http://127.0.0.1:8000/docs`
 | POST | `/carts/{cart_id}/checkout` | Place an order using the displayed total as `expected_total` |
 | GET | `/orders` | View your order history |
 | GET | `/orders/{order_id}` | View one of your saved orders |
+| POST | `/orders/{order_id}/delivery` | Create a pending delivery for a ready order as an admin |
 | GET | `/docs` | View the FastAPI API documentation |
 
 **Registration and sign-in:**
@@ -72,6 +73,8 @@ Tokens expire after 30 minutes. Restarting the backend clears them, so users mus
 Cart, checkout and order endpoints require an active customer and only access that customer's data. Set a delivery address before checkout. Missing or invalid authentication returns 401; inactive accounts or disallowed roles return 403. Another customer's cart or order returns 404.
 
 Checkout rechecks current prices and availability. A changed total returns 409 so the customer can review it; retrying a completed checkout returns the existing order with 200 instead of creating a duplicate.
+
+Delivery creation requires an active admin and an order with ready status. A new delivery starts as pending with no assigned driver, and the order remains ready. Missing orders return 404. Orders that are not ready or already have a delivery return 409.
 
 Restaurant and menu browsing is public. Restaurant creation requires an active admin. Restaurant updates and menu changes require an active admin or assigned restaurant staff. `GET /auth/me` accepts any active account role and returns the signed-in account and its restaurant assignments without password hashes.
 
