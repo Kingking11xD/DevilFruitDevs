@@ -2,6 +2,7 @@
 
 | Student(s) | File | Path | Provenance label | AI tool, purpose, and influence | Validation |
 | --- | --- | --- | --- | --- | --- |
+| Keenan | Report service and tests | `app/services/report_service.py`, `tests/test_report_service.py`, `tests/test_report_routes.py` | AI-ASSISTED | Codex assisted with report calculations and tests. | 14 consolidated report tests passed; shared dependency tests also passed during implementation. |
 | Keenan | Frontend build CI | `.github/workflows/python-app.yml`, `frontend/package-lock.json`, `frontend/README.md`, `README.md` | AI-ASSISTED | Codex added a Node.js 24 frontend build job, checked the npm-generated lockfile and updated the setup instructions to use npm ci. | Clean npm ci and npm run build passed in a temporary copy on local Node.js 26. Workflow YAML, triggers and Linux dependency entries checked. GitHub's Ubuntu/Node.js 24 run is pending push. |
 | Keenan | Frontend README | `frontend/README.md` | AI-GENERATED | Codex replaced the Vite template with setup commands, customer and management flows, session behaviour and the build command. | Checked against package scripts, proxy/CORS settings and the verified browser flows. Frontend build passed. |
 | Keenan | README.md | `README.md` | AI-ASSISTED / AI-REVISED | Codex updated demo setup, passwords, sign-in, saved data and permission helper examples. Later updates clarified frontend management, removed stale wording and updated the file list. | Checked against setup code, permission helpers, frontend controls and project files. |
