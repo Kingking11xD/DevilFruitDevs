@@ -1,0 +1,207 @@
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from app.api.dependencies import get_current_account
+from app.api.routes.deliveries import get_delivery_service, router
+from app.repositories.delivery_repo import DeliveryRepo
+from app.services.delivery_service import DeliveryService
+
+
+ADMIN = {"id": 1, "name": "Admin", "role": "admin", "active": True}
+
+
+@pytest.fixture
+def shopping_path(tmp_path: Path) -> Path:
+    """Create a temporary shopping file."""
+    path = tmp_path / "shopping.json"
+    shopping = {
+        "carts": [],
+        "orders": [
+            {"id": 1, "status": "ready"},
+            {"id": 2, "status": "placed"},
+        ],
+        "deliveries": [],
+    }
+    path.write_text(json.dumps(shopping), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def app(shopping_path: Path) -> Iterator[FastAPI]:
+    """Create an app with isolated delivery data."""
+    test_app = FastAPI()
+    test_app.include_router(router)
+    test_app.dependency_overrides[get_delivery_service] = (
+        lambda: DeliveryService(DeliveryRepo(shopping_path))
+    )
+    yield test_app
+    test_app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def signed_in(app: FastAPI) -> TestClient:
+    """Return a client signed in as an administrator."""
+    app.dependency_overrides[get_current_account] = lambda: ADMIN
+    return TestClient(app)
+
+
+def test_create_delivery(
+        signed_in: TestClient, shopping_path: Path
+) -> None:
+    """Test that an admin can create a delivery for a ready order."""
+    response = signed_in.post("/orders/1/delivery")
+
+    assert response.status_code == 201
+    assert response.json() == {
+        "id": 1,
+        "order_id": 1,
+        "driver_id": None,
+        "status": "pending",
+    }
+
+    saved = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    assert saved["deliveries"] == [response.json()]
+    assert saved["orders"][0]["status"] == "ready"
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"Authorization": "Bearer invalid-token"}],
+)
+def test_delivery_requires_authentication(
+        app: FastAPI, shopping_path: Path, headers: dict
+) -> None:
+    """Test that missing or invalid authentication is rejected."""
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).post(
+        "/orders/1/delivery", headers=headers
+    )
+
+    assert response.status_code == 401
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("role", ["customer", "restaurant"])
+def test_delivery_rejects_non_admin(
+        app: FastAPI, shopping_path: Path, role: str
+) -> None:
+    """Test that only administrators can create deliveries."""
+    app.dependency_overrides[get_current_account] = (
+        lambda: {**ADMIN, "role": role}
+    )
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).post("/orders/1/delivery")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Administrator account required"
+    assert shopping_path.read_bytes() == before
+
+
+def test_delivery_rejects_inactive_admin(
+        app: FastAPI, shopping_path: Path
+) -> None:
+    """Test that inactive administrators cannot create deliveries."""
+    def inactive_account() -> dict:
+        raise HTTPException(
+            status_code=403, detail="Account is inactive"
+        )
+
+    app.dependency_overrides[get_current_account] = inactive_account
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).post("/orders/1/delivery")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Account is inactive"
+    assert shopping_path.read_bytes() == before
+
+
+def test_delivery_order_not_found(
+        signed_in: TestClient, shopping_path: Path
+) -> None:
+    """Test that a missing order returns 404."""
+    before = shopping_path.read_bytes()
+
+    response = signed_in.post("/orders/99/delivery")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Order not found"
+    assert shopping_path.read_bytes() == before
+
+
+def test_delivery_order_not_ready(
+        signed_in: TestClient, shopping_path: Path
+) -> None:
+    """Test that an order that is not ready returns 409."""
+    before = shopping_path.read_bytes()
+
+    response = signed_in.post("/orders/2/delivery")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Order is not ready"
+    assert shopping_path.read_bytes() == before
+
+
+def test_delivery_duplicate(
+        signed_in: TestClient, shopping_path: Path
+) -> None:
+    """Test that creating a second delivery returns 409."""
+    first = signed_in.post("/orders/1/delivery")
+    assert first.status_code == 201
+
+    before = shopping_path.read_bytes()
+
+    response = signed_in.post("/orders/1/delivery")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Delivery already exists for this order"
+    )
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("order_id", ["0", "abc"])
+def test_delivery_invalid_order_id(
+        signed_in: TestClient, shopping_path: Path, order_id: str
+) -> None:
+    """Test that invalid order IDs return 422."""
+    before = shopping_path.read_bytes()
+
+    response = signed_in.post(f"/orders/{order_id}/delivery")
+
+    assert response.status_code == 422
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("file_exists", [True, False])
+def test_delivery_storage_error(
+        app: FastAPI, tmp_path: Path, file_exists: bool
+) -> None:
+    """Test that storage errors return 500."""
+    path = tmp_path / "broken.json"
+
+    if file_exists:
+        path.write_text("[]", encoding="utf-8")
+
+    app.dependency_overrides[get_current_account] = lambda: ADMIN
+    app.dependency_overrides[get_delivery_service] = (
+        lambda: DeliveryService(DeliveryRepo(path))
+    )
+
+    response = TestClient(app).post("/orders/1/delivery")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Delivery could not be saved"
+
+    if file_exists:
+        assert path.read_text(encoding="utf-8") == "[]"
+    else:
+        assert not path.exists()

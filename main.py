@@ -10,6 +10,7 @@ from app.api.routes.menu import router as menu_router
 from app.api.routes.restaurants import router as restaurants_router
 from app.api.routes.carts import router as carts_router
 from app.api.routes.checkout import router as checkout_router
+from app.api.routes.deliveries import router as deliveries_router
 
 from app.api.routes.orders import router as orders_router
 app = FastAPI()
@@ -46,3 +47,4 @@ app.include_router(auth_router)
 app.include_router(carts_router)
 app.include_router(checkout_router)
 app.include_router(orders_router)
+app.include_router(deliveries_router)
