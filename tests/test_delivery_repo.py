@@ -272,3 +272,47 @@ def test_delivery_repo_default_path_uses_data_dir(
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
 
     assert DeliveryRepo().file_path == tmp_path / "shopping.json"
+
+
+def test_delivery_repo_check_order(shopping_path: Path) -> None:
+    """Test that the callback receives the matching order."""
+    repo = DeliveryRepo(shopping_path)
+
+    def check_order(order) -> None:
+        assert order == {"id": 2}
+
+    delivery = repo.create(2, check_order=check_order)
+
+    assert delivery["order_id"] == 2
+    assert repo.get_all() == [delivery]
+
+
+def test_delivery_repo_check_missing_order(shopping_path: Path) -> None:
+    """Test that the callback receives None for a missing order."""
+    repo = DeliveryRepo(shopping_path)
+
+    def check_order(order) -> None:
+        assert order is None
+        raise ValueError("Order not found")
+
+    with pytest.raises(ValueError, match="Order not found"):
+        repo.create(99, check_order=check_order)
+
+    assert repo.get_all() == []
+
+
+def test_delivery_repo_failed_order_check(shopping_path: Path) -> None:
+    """Test that failed order validation leaves saved data unchanged."""
+    repo = DeliveryRepo(shopping_path)
+    repo.create(1)
+
+    before = shopping_path.read_bytes()
+
+    def check_order(order) -> None:
+        raise ValueError("Order is not ready")
+
+    with pytest.raises(ValueError, match="Order is not ready"):
+        repo.create(2, check_order=check_order)
+
+    assert shopping_path.read_bytes() == before
+    assert len(repo.get_all()) == 1
