@@ -1,8 +1,10 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 from app.repositories.order_repo import OrderRepo
+from app.services.order_lifecycle import InvalidOrderTransitionError
 from app.services.order_service import OrderNotFoundError, OrderService
 
 
@@ -69,3 +71,77 @@ def test_get_for_customer_other_customers_order(service: OrderService) -> None:
     """Test that another customer's order is treated as not found."""
     with pytest.raises(OrderNotFoundError):
         service.get_for_customer(1, 2)
+
+# M3 updated status
+
+def test_change_status_full_lifecycle(service: OrderService) -> None:
+    """Test that an order moves through every step to delivered and each step is saved."""
+    for status in ["preparing", "ready", "out_for_delivery", "delivered"]:
+        assert service.change_status(1, status)["status"] == status
+        assert service.repository.get_by_id(1)["status"] == status
+
+
+def test_change_status_cancel_placed_order(service: OrderService) -> None:
+    """Test that a placed order can be cancelled and stays retrievable."""
+    service.change_status(1, "cancelled")
+
+    order = service.get_for_customer(1, 1)
+    assert order["status"] == "cancelled"
+    assert order["items"][0]["name"] == "Burger"
+
+
+@pytest.mark.parametrize(
+    "order_id, steps, rejected, error",
+    [
+        (99, [], "preparing", OrderNotFoundError),               # missing order
+        (1, [], "ready", InvalidOrderTransitionError),           # skipped step
+        (1, ["preparing"], "placed", InvalidOrderTransitionError),     # backward step
+        (1, ["preparing"], "cancelled", InvalidOrderTransitionError),  # late cancellation
+        (1, ["cancelled"], "preparing", InvalidOrderTransitionError),  # cancelled is final
+    ],
+)
+def test_change_status_rejected_keeps_order(
+        service: OrderService, order_id: int, steps: list[str], rejected: str,
+        error: type[Exception]) -> None:
+    """Test that invalid changes raise and leave the saved data unchanged."""
+    for status in steps:
+        service.change_status(order_id, status)
+    before = service.repository.file_path.read_bytes()
+
+    with pytest.raises(error):
+        service.change_status(order_id, rejected)
+
+    assert service.repository.file_path.read_bytes() == before
+
+
+def test_change_status_access_check_runs_first(service: OrderService) -> None:
+    """Test that a blocked user is stopped before the transition check and nothing is saved."""
+    before = service.repository.file_path.read_bytes()
+
+    def block(order: dict) -> None:
+        raise PermissionError("blocked")
+
+    with pytest.raises(PermissionError):
+        service.change_status(1, "delivered", check_access=block)  # also an invalid step
+
+    assert service.repository.file_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "requests",
+    [["preparing", "preparing"], ["preparing", "cancelled"]],
+)
+def test_change_status_concurrent_requests(service: OrderService, requests: list[str]) -> None:
+    """Test that two simultaneous changes to a placed order can't both succeed."""
+    def attempt(status: str) -> str | None:
+        try:
+            return service.change_status(1, status)["status"]
+        except InvalidOrderTransitionError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(attempt, requests))
+
+    winners = [result for result in results if result is not None]
+    assert len(winners) == 1
+    assert service.repository.get_by_id(1)["status"] == winners[0]

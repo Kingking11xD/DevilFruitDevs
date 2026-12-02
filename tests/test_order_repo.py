@@ -1,5 +1,8 @@
 import json
+import os
 from pathlib import Path
+import pytest
+from pydantic import ValidationError
 from app.repositories.order_repo import OrderRepo
 
 def make_order(order_id: int, customer_id: int, source_cart_id: int, created_at: str = "2026-11-15T18:00:00Z",) -> dict:
@@ -93,3 +96,83 @@ def test_order_repo_does_not_change_file(tmp_path: Path) -> None:
     repo.get_by_source_cart(1)
 
     assert path.read_bytes() == before
+
+# M3 updating status
+
+@pytest.fixture
+def m3_path(tmp_path: Path) -> Path:
+    """Create a shopping file with a cart, two orders and a delivery."""
+    path = tmp_path / "shopping.json"
+    path.write_text(json.dumps({
+        "carts": [{"id": 1, "status": "closed"}],
+        "orders": [make_order(1, 1, 1), make_order(2, 2, 2)],
+        "deliveries": [{"id": 1, "order_id": 9, "driver_id": None, "status": "pending"}],
+    }), encoding="utf-8")
+    return path
+
+
+def reject(order: dict | None) -> None:
+    """Check that always blocks the change."""
+    raise PermissionError("blocked")
+
+
+def test_update_status_changes_only_status(m3_path: Path) -> None:
+    """Test that only the order's status is saved; its snapshot and other records stay the same."""
+    before = json.loads(m3_path.read_text(encoding="utf-8"))
+
+    updated = OrderRepo(m3_path).update_status(1, "preparing")
+
+    after = json.loads(m3_path.read_text(encoding="utf-8"))
+    assert updated["status"] == "preparing"
+    assert after == {
+        **before,
+        "orders": [{**before["orders"][0], "status": "preparing"}, before["orders"][1]],
+    }
+
+
+def test_update_status_m2_file(tmp_path: Path) -> None:
+    """Test that an M2 shopping file without deliveries can be updated."""
+    path = tmp_path / "shopping.json"
+    write_shopping(path, orders=[make_order(1, 1, 1)])
+
+    OrderRepo(path).update_status(1, "preparing")
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["orders"][0]["status"] == "preparing"
+    assert saved["deliveries"] == []
+
+
+@pytest.mark.parametrize(
+    "order_id, status, check, error",
+    [
+        (99, "preparing", None, LookupError),       # missing order
+        (1, "shipped", None, ValidationError),      # unknown status
+        (1, None, None, ValidationError),           # wrong type
+        (1, "preparing", reject, PermissionError),  # check blocks the change
+    ],
+)
+def test_update_status_rejected_keeps_file(
+        m3_path: Path, order_id: int, status, check, error: type[Exception]) -> None:
+    """Test that a rejected update leaves the file unchanged."""
+    before = m3_path.read_bytes()
+
+    with pytest.raises(error):
+        OrderRepo(m3_path).update_status(order_id, status, check_order=check)
+
+    assert m3_path.read_bytes() == before
+
+
+def test_update_status_failed_save_keeps_file(m3_path: Path, monkeypatch) -> None:
+    """Test that a storage failure leaves the saved order unchanged and no temp file."""
+    before = m3_path.read_bytes()
+
+    def fail_replace(source, destination) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+
+    with pytest.raises(OSError):
+        OrderRepo(m3_path).update_status(1, "preparing")
+
+    assert m3_path.read_bytes() == before
+    assert [file.name for file in m3_path.parent.iterdir()] == ["shopping.json"]
