@@ -58,6 +58,8 @@ API documentation: `http://127.0.0.1:8000/docs`
 | POST | `/carts/{cart_id}/checkout` | Place an order using the displayed total as `expected_total` |
 | GET | `/orders` | View your order history |
 | GET | `/orders/{order_id}` | View one of your saved orders |
+| GET | `/management/orders` | View the orders you manage as restaurant staff or an admin |
+| PATCH | `/orders/{order_id}/status` | Move an order to preparing or ready as assigned staff or an admin |
 | POST | `/orders/{order_id}/delivery` | Create a pending delivery for a ready order as an admin |
 | GET | `/drivers` | View all seeded drivers and their active status as an admin |
 | GET | `/reports/revenue` | View revenue by restaurant as an admin |
@@ -81,6 +83,10 @@ Tokens expire after 30 minutes. Restarting the backend clears them, so users mus
 Cart, checkout and order endpoints require an active customer and only access that customer's data. Set a delivery address before checkout. Missing or invalid authentication returns 401; inactive accounts or disallowed roles return 403. Another customer's cart or order returns 404.
 
 Checkout rechecks current prices and availability. A changed total returns 409 so the customer can review it; retrying a completed checkout returns the existing order with 200 instead of creating a duplicate.
+
+Order management requires an active admin or restaurant staff account. `GET /management/orders` returns every order for admins and only orders for assigned restaurants for staff, oldest first. `PATCH /orders/{order_id}/status` takes `{"status": "preparing"}` or `{"status": "ready"}` and moves an order one step: placed to preparing, then preparing to ready. Skipped, repeated or backward steps, and changes to dispatched, delivered or cancelled orders, return 409 and leave the order unchanged. Another restaurant's order returns 404, the same as a missing order. Only the status changes; saved items, prices, names and address stay as they were at checkout. Customers get 403.
+
+Order statuses follow `placed -> preparing -> ready -> out_for_delivery -> delivered`. Only a placed order can be cancelled. Delivered and cancelled orders are final. The rules are in `app/services/order_lifecycle.py`; any code that changes an order's status should use `check_order_transition` inside the same locked write.
 
 Delivery creation requires an active admin and an order with ready status. A new delivery starts as pending with no assigned driver, and the order remains ready. Missing orders return 404. Orders that are not ready or already have a delivery return 409.
 
