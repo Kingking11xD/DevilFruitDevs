@@ -60,6 +60,7 @@ API documentation: `http://127.0.0.1:8000/docs`
 | GET | `/orders/{order_id}` | View one of your saved orders |
 | POST | `/orders/{order_id}/delivery` | Create a pending delivery for a ready order as an admin |
 | GET | `/drivers` | View all seeded drivers and their active status as an admin |
+| PATCH | `/deliveries/{delivery_id}/driver` | Assign an active driver to a pending delivery as an admin |
 | GET | `/reports/revenue` | View revenue by restaurant as an admin |
 | GET | `/reports/top-items` | View most-ordered items from delivered orders as an admin |
 | GET | `/reports/order-counts` | View counts for all order statuses as an admin |
@@ -85,6 +86,8 @@ Checkout rechecks current prices and availability. A changed total returns 409 s
 Delivery creation requires an active admin and an order with ready status. A new delivery starts as pending with no assigned driver, and the order remains ready. Missing orders return 404. Orders that are not ready or already have a delivery return 409.
 
 Driver listing requires an active admin and returns all seeded drivers with their ID, name and active status. Only active drivers are eligible for assignment. An empty driver dataset returns an empty list. Driver listing does not modify saved data. Storage failures return 500.
+
+Driver assignment requires an active admin and a request body containing a positive integer `driver_id`. The driver must be active, the delivery must be pending, and the associated order must be ready. A successful assignment returns 200, changes the delivery status to assigned and leaves the order ready. Missing deliveries or drivers return 404. Ineligible assignments return 409. Invalid request data returns 422 and storage failures return 500. Failed assignments leave saved data unchanged.
 
 Restaurant and menu browsing is public. Restaurant creation requires an active admin. Restaurant updates and menu changes require an active admin or assigned restaurant staff. `GET /auth/me` accepts any active account role and returns the signed-in account and its restaurant assignments without password hashes.
 
