@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.delivery import Delivery
+from app.schemas.delivery import Delivery, DriverAssignment
 
 
 def test_valid_pending_delivery() -> None:
@@ -111,3 +111,26 @@ def test_delivery_without_required_driver(status: str) -> None:
             driver_id=None,
             status=status,
         )
+
+
+def test_driver_assignment_valid():
+    """Accept a valid driver ID."""
+    assignment = DriverAssignment(driver_id=1)
+
+    assert assignment.driver_id == 1
+
+
+@pytest.mark.parametrize("data", [
+    {},
+    {"driver_id": "1"},
+    {"driver_id": 1.0},
+    {"driver_id": True},
+    {"driver_id": 0},
+    {"driver_id": -1},
+    {"driver_id": None},
+    {"driver_id": 1, "status": "assigned"},
+])
+def test_driver_assignment_invalid(data):
+    """Reject invalid driver assignment requests."""
+    with pytest.raises(ValidationError):
+        DriverAssignment(**data)
