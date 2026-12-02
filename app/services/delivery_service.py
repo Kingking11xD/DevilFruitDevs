@@ -92,6 +92,12 @@ class DeliveryService:
         if order is None:
             raise OrderNotFoundError(order_id)
 
+        for field in ("customer_id", "restaurant_id"):
+            value = order[field]
+
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"Invalid saved {field}")
+
         try:
             if account["role"] == "customer":
                 require_owner(account, order["customer_id"])

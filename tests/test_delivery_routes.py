@@ -772,3 +772,66 @@ def test_get_delivery_invalid_saved_record(
     assert response.status_code == 500
     assert response.json()["detail"] == "Delivery could not be loaded"
     assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("invalid_id", [True, 1.0, 0])
+@pytest.mark.parametrize("field", ["customer_id", "restaurant_id"])
+def test_get_delivery_invalid_ownership_id(
+        app: FastAPI,
+        shopping_path: Path,
+        invalid_id,
+        field: str
+) -> None:
+    """Test that malformed ownership IDs are rejected."""
+    DeliveryRepo(shopping_path).create(1)
+
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["orders"][0][field] = invalid_id
+    shopping_path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    if field == "customer_id":
+        account = {"id": 1, "role": "customer", "active": True}
+    else:
+        account = {
+            "id": 2,
+            "role": "restaurant_user",
+            "active": True,
+            "managed_restaurant_ids": [1],
+        }
+
+    app.dependency_overrides[get_current_account] = lambda: account
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).get("/orders/1/delivery")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Delivery could not be loaded"
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "account",
+    [
+        {"id": 11, "role": "customer", "active": True},
+        {
+            "id": 2,
+            "role": "restaurant_user",
+            "active": True,
+            "managed_restaurant_ids": [21],
+        },
+    ],
+)
+def test_get_delivery_unauthorized_without_delivery(
+        app: FastAPI,
+        shopping_path: Path,
+        account: dict
+) -> None:
+    """Test that access is checked before delivery lookup."""
+    app.dependency_overrides[get_current_account] = lambda: account
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).get("/orders/1/delivery")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Order not found"
+    assert shopping_path.read_bytes() == before
