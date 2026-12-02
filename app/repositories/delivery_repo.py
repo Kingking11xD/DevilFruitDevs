@@ -10,6 +10,10 @@ class DeliveryExistsError(Exception):
     """A delivery already exists for the order."""
 
 
+class DeliveryNotFoundError(Exception):
+    """The requested delivery does not exist."""
+
+
 class DeliveryRepo:
     """Manage deliveries stored in the shared shopping JSON file."""
     def __init__(self, file_path: str | Path | None = None) -> None:
@@ -76,3 +80,33 @@ class DeliveryRepo:
             return delivery
 
         return update_shopping(self.file_path, add)
+    
+    def assign_driver(
+            self, delivery_id: int, driver_id: int,
+            check: Callable[[dict[str, Any], dict[str, Any] | None], None]
+    ) -> dict[str, Any]:
+        """Assign a driver after validating the delivery and order."""
+
+        def assign(shopping: dict[str, Any]) -> dict[str, Any]:
+            for index, delivery in enumerate(shopping["deliveries"]):
+                if delivery["id"] == delivery_id:
+                    order = next(
+                        (order for order in shopping["orders"]
+                            if order["id"] == delivery["order_id"]),
+                        None,
+                    )
+
+                    check(delivery, order)
+
+                    updated = Delivery.model_validate({
+                        **delivery,
+                        "driver_id": driver_id,
+                        "status": "assigned",
+                    }).model_dump()
+
+                    shopping["deliveries"][index] = updated
+                    return updated
+
+            raise DeliveryNotFoundError("Delivery not found")
+
+        return update_shopping(self.file_path, assign)
