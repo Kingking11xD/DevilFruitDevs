@@ -2,7 +2,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 
-from app.api.dependencies import get_current_admin
+from app.api.dependencies import get_current_account, get_current_admin
 from app.repositories.delivery_repo import (
     DeliveryExistsError,
     DeliveryNotFoundError,
@@ -140,3 +140,39 @@ def assign_driver(
         raise HTTPException(
             status_code=500,
             detail="Driver assignment could not be saved") from error
+
+
+@router.get(
+    "/orders/{order_id}/delivery",
+    response_model=Delivery,
+    status_code=200,
+    summary="Retrieve delivery information",
+    description="Return delivery information for an order. "
+    "Accessible to the owning customer, assigned restaurant staff "
+    "or an active administrator. "
+    "Delivery information remains available after completion.",
+    responses={
+        401: {"description": "Authentication required or invalid"},
+        403: {"description": "Account is inactive"},
+        404: {"description": "Order is missing or inaccessible, or delivery not found"},
+        422: {"description": "Invalid order ID"},
+        500: {"description": "Delivery could not be loaded"},
+    },
+)
+def get_delivery(
+        order_id: Annotated[int, Path(gt=0)],
+        account: Annotated[dict[str, Any], Depends(get_current_account)],
+        service: Annotated[DeliveryService, Depends(get_delivery_service)],
+) -> dict[str, Any]:
+    """Return delivery information for an accessible order."""
+    try:
+        return service.get_for_order(account, order_id)
+    except OrderNotFoundError as error:
+        raise HTTPException(
+            status_code=404, detail="Order not found") from error
+    except DeliveryNotFoundError as error:
+        raise HTTPException(
+            status_code=404, detail="Delivery not found") from error
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise HTTPException(
+            status_code=500, detail="Delivery could not be loaded") from error

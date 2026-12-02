@@ -1,9 +1,17 @@
 from typing import Any
 
-from app.repositories.delivery_repo import DeliveryRepo
+from app.repositories.delivery_repo import DeliveryNotFoundError, DeliveryRepo
 from app.repositories.driver_repo import DriverRepo
+from app.repositories.order_repo import OrderRepo
+from app.schemas.delivery import Delivery
 from app.schemas.driver import Driver
 from app.services.order_service import OrderNotFoundError
+from app.services.permissions import (
+    PermissionDeniedError,
+    ResourceNotFoundError,
+    require_owner,
+    require_restaurant_access,
+)
 
 
 class OrderNotReadyError(Exception):
@@ -27,11 +35,15 @@ class DeliveryService:
 
     def __init__(
             self, repository: DeliveryRepo,
-            driver_repository: DriverRepo | None = None
+            driver_repository: DriverRepo | None = None,
+            order_repository: OrderRepo | None = None
     ) -> None:
-        """Initialize the service with delivery and driver repositories."""
+        """Initialize the service with its repositories."""
         self.repository = repository
         self.driver_repository = driver_repository or DriverRepo()
+        self.order_repository = order_repository or OrderRepo(
+            repository.file_path
+        )
 
     def create_for_order(self, order_id: int) -> dict[str, Any]:
         """Create a pending delivery for a ready order."""
@@ -70,3 +82,33 @@ class DeliveryService:
                 raise OrderNotReadyError("Order is not ready")
 
         return self.repository.assign_driver(delivery_id, driver_id, check)
+
+    def get_for_order(
+            self, account: dict[str, Any], order_id: int
+    ) -> dict[str, Any]:
+        """Return delivery information for an accessible order."""
+        order = self.order_repository.get_by_id(order_id)
+
+        if order is None:
+            raise OrderNotFoundError(order_id)
+
+        for field in ("customer_id", "restaurant_id"):
+            value = order[field]
+
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"Invalid saved {field}")
+
+        try:
+            if account["role"] == "customer":
+                require_owner(account, order["customer_id"])
+            else:
+                require_restaurant_access(account, order["restaurant_id"])
+        except (ResourceNotFoundError, PermissionDeniedError):
+            raise OrderNotFoundError(order_id) from None
+
+        delivery = self.repository.get_by_order_id(order_id)
+
+        if delivery is None:
+            raise DeliveryNotFoundError("Delivery not found")
+
+        return Delivery.model_validate(delivery).model_dump()

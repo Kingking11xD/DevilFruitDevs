@@ -296,3 +296,156 @@ def test_assign_driver_rejects_invalid_saved_driver(
 
     assert shopping_path.read_bytes() == before
     assert driver_path.read_bytes() == drivers_before
+
+
+@pytest.fixture
+def delivery_for_retrieval(
+        service: DeliveryService, shopping_path: Path
+) -> dict:
+    """Create a delivery for an order with ownership information."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["orders"][0].update({
+        "customer_id": 10,
+        "restaurant_id": 20,
+    })
+    shopping_path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    return service.create_for_order(1)
+
+
+@pytest.mark.parametrize(
+    "account",
+    [
+        {"id": 1, "role": "admin", "active": True},
+        {"id": 10, "role": "customer", "active": True},
+        {
+            "id": 2,
+            "role": "restaurant_user",
+            "active": True,
+            "managed_restaurant_ids": [20],
+        },
+    ],
+)
+def test_get_delivery_authorized(
+        service: DeliveryService,
+        shopping_path: Path,
+        delivery_for_retrieval: dict,
+        account: dict
+) -> None:
+    """Test that authorized accounts can retrieve a delivery."""
+    before = shopping_path.read_bytes()
+
+    result = service.get_for_order(account, 1)
+
+    assert result == delivery_for_retrieval
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "account",
+    [
+        {"id": 11, "role": "customer", "active": True},
+        {
+            "id": 2,
+            "role": "restaurant_user",
+            "active": True,
+            "managed_restaurant_ids": [21],
+        },
+    ],
+)
+def test_get_delivery_unauthorized(
+        service: DeliveryService,
+        shopping_path: Path,
+        delivery_for_retrieval: dict,
+        account: dict
+) -> None:
+    """Test that inaccessible orders are treated as missing."""
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(OrderNotFoundError):
+        service.get_for_order(account, 1)
+
+    assert shopping_path.read_bytes() == before
+
+
+def test_get_delivery_missing_order(
+        service: DeliveryService, shopping_path: Path
+) -> None:
+    """Test that a missing order is rejected."""
+    account = {"id": 1, "role": "admin", "active": True}
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(OrderNotFoundError):
+        service.get_for_order(account, 99)
+
+    assert shopping_path.read_bytes() == before
+
+
+def test_get_delivery_missing_delivery(
+        service: DeliveryService,
+        shopping_path: Path,
+        delivery_for_retrieval: dict
+) -> None:
+    """Test that an order without a delivery is rejected."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["deliveries"] = []
+    shopping_path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    account = {"id": 1, "role": "admin", "active": True}
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(DeliveryNotFoundError):
+        service.get_for_order(account, 1)
+
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "status, driver_id",
+    [
+        ("assigned", 1),
+        ("out_for_delivery", 1),
+        ("delivered", 1),
+    ],
+)
+def test_get_delivery_status(
+        service: DeliveryService,
+        shopping_path: Path,
+        delivery_for_retrieval: dict,
+        status: str,
+        driver_id: int
+) -> None:
+    """Test that delivery information remains accessible as status changes."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["deliveries"][0].update({
+        "status": status,
+        "driver_id": driver_id,
+    })
+    shopping_path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    account = {"id": 10, "role": "customer", "active": True}
+    before = shopping_path.read_bytes()
+
+    result = service.get_for_order(account, 1)
+
+    assert result == shopping["deliveries"][0]
+    assert shopping_path.read_bytes() == before
+
+
+def test_get_delivery_invalid_record(
+        service: DeliveryService,
+        shopping_path: Path,
+        delivery_for_retrieval: dict
+) -> None:
+    """Test that malformed saved deliveries are rejected."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["deliveries"][0]["status"] = "invalid"
+    shopping_path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    account = {"id": 1, "role": "admin", "active": True}
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(ValidationError):
+        service.get_for_order(account, 1)
+
+    assert shopping_path.read_bytes() == before
