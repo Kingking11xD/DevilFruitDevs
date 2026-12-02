@@ -36,3 +36,11 @@ class DriverAssignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     driver_id: int = Field(strict=True, gt=0)
+
+
+class DeliveryStatusUpdate(BaseModel):
+    """Request to update a delivery's status."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["out_for_delivery"]
