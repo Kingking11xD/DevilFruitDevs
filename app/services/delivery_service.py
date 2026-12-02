@@ -2,6 +2,7 @@ from typing import Any
 
 from app.repositories.delivery_repo import DeliveryRepo
 from app.repositories.driver_repo import DriverRepo
+from app.schemas.driver import Driver
 from app.services.order_service import OrderNotFoundError
 
 
@@ -53,7 +54,9 @@ class DeliveryService:
         if driver is None:
             raise DriverNotFoundError("Driver not found")
 
-        if driver["active"] is not True:
+        validated_driver = Driver.model_validate(driver)
+
+        if not validated_driver.active:
             raise DriverInactiveError("Driver is inactive")
 
         def check(

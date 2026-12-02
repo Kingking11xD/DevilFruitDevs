@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from pydantic import ValidationError
+
 from app.repositories.driver_repo import DriverRepo
 from app.repositories.delivery_repo import (
     DeliveryExistsError,
@@ -262,3 +264,35 @@ def test_concurrent_driver_assignment(
     assert saved["deliveries"][0]["status"] == "assigned"
     assert saved["deliveries"][0]["driver_id"] in (1, 2)
     assert saved["orders"] == [{"id": 1, "status": "ready"}]
+
+
+@pytest.mark.parametrize(
+    "invalid_fields",
+    [
+        {"id": True},
+        {"id": 1.0},
+        {"name": ""},
+        {"active": "true"},
+    ],
+)
+def test_assign_driver_rejects_invalid_saved_driver(
+        service: DeliveryService,
+        shopping_path: Path,
+        driver_path: Path,
+        invalid_fields: dict
+) -> None:
+    """Test that malformed saved driver records are rejected."""
+    delivery = service.create_for_order(1)
+
+    drivers = json.loads(driver_path.read_text(encoding="utf-8"))
+    drivers[0].update(invalid_fields)
+    driver_path.write_text(json.dumps(drivers), encoding="utf-8")
+
+    before = shopping_path.read_bytes()
+    drivers_before = driver_path.read_bytes()
+
+    with pytest.raises(ValidationError):
+        service.assign_driver(delivery["id"], 1)
+
+    assert shopping_path.read_bytes() == before
+    assert driver_path.read_bytes() == drivers_before

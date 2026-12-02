@@ -525,3 +525,28 @@ def test_assignment_failed_save(
     assert response.status_code == 500
     assert response.json()["detail"] == "Driver assignment could not be saved"
     assert shopping_path.read_bytes() == before
+
+
+def test_assignment_invalid_saved_driver(
+        signed_in: TestClient,
+        shopping_path: Path,
+        driver_path: Path
+) -> None:
+    """Test that a malformed saved driver returns 500."""
+    DeliveryRepo(shopping_path).create(1)
+
+    drivers = json.loads(driver_path.read_text(encoding="utf-8"))
+    drivers[0]["id"] = True
+    driver_path.write_text(json.dumps(drivers), encoding="utf-8")
+
+    before = shopping_path.read_bytes()
+    drivers_before = driver_path.read_bytes()
+
+    response = signed_in.patch(
+        "/deliveries/1/driver", json={"driver_id": 1}
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Driver assignment could not be saved"
+    assert shopping_path.read_bytes() == before
+    assert driver_path.read_bytes() == drivers_before
