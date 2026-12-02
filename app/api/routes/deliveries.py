@@ -140,7 +140,7 @@ def assign_driver(
         raise HTTPException(
             status_code=500,
             detail="Driver assignment could not be saved") from error
-    
+
 
 @router.get(
     "/orders/{order_id}/delivery",

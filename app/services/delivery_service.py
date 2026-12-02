@@ -82,7 +82,7 @@ class DeliveryService:
                 raise OrderNotReadyError("Order is not ready")
 
         return self.repository.assign_driver(delivery_id, driver_id, check)
-    
+
     def get_for_order(
             self, account: dict[str, Any], order_id: int
     ) -> dict[str, Any]:
