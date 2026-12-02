@@ -41,7 +41,7 @@ def test_order_model_valid() -> None:
 @pytest.mark.parametrize(
     "field, value",
     [
-        ("status", "delivered"),
+        ("status", "shipped"),
         ("items", []),
         ("total", -1),
         ("source_cart_id", 0),
@@ -93,3 +93,13 @@ def test_order_item_invalid(field: str, value) -> None:
 
     with pytest.raises(ValidationError):
         OrderItem(**data)
+
+@pytest.mark.parametrize(
+    "status",
+    ["placed", "preparing", "ready", "out_for_delivery", "delivered", "cancelled"],
+)
+def test_order_model_accepts_lifecycle_statuses(status: str) -> None:
+    """Test that every M3 order lifecycle status is a valid order status."""
+    order = Order(**{**valid_order_data(), "status": status})
+
+    assert order.status == status
