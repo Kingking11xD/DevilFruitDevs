@@ -59,6 +59,7 @@ API documentation: `http://127.0.0.1:8000/docs`
 | GET | `/orders` | View your order history |
 | GET | `/orders/{order_id}` | View one of your saved orders |
 | POST | `/orders/{order_id}/delivery` | Create a pending delivery for a ready order as an admin |
+| GET | `/orders/{order_id}/delivery` | View delivery information as the owning customer, assigned restaurant staff or an admin |
 | GET | `/drivers` | View all seeded drivers and their active status as an admin |
 | PATCH | `/deliveries/{delivery_id}/driver` | Assign an active driver to a pending delivery as an admin |
 | GET | `/reports/revenue` | View revenue by restaurant as an admin |
@@ -79,7 +80,7 @@ Send the token with protected requests:
 
 Tokens expire after 30 minutes. Restarting the backend clears them, so users must sign in again. Saved accounts remain. Run one backend process.
 
-Cart, checkout and order endpoints require an active customer and only access that customer's data. Set a delivery address before checkout. Missing or invalid authentication returns 401; inactive accounts or disallowed roles return 403. Another customer's cart or order returns 404.
+Cart, checkout and order history endpoints require an active customer and only access that customer's data. Set a delivery address before checkout. Missing or invalid authentication returns 401; inactive accounts or disallowed roles return 403. Another customer's cart or order returns 404.
 
 Checkout rechecks current prices and availability. A changed total returns 409 so the customer can review it; retrying a completed checkout returns the existing order with 200 instead of creating a duplicate.
 
@@ -88,6 +89,8 @@ Delivery creation requires an active admin and an order with ready status. A new
 Driver listing requires an active admin and returns all seeded drivers with their ID, name and active status. Only active drivers are eligible for assignment. An empty driver dataset returns an empty list. Driver listing does not modify saved data. Storage failures return 500.
 
 Driver assignment requires an active admin and a request body containing a positive integer `driver_id`. The driver must be active, the delivery must be pending, and the associated order must be ready. A successful assignment returns 200, changes the delivery status to assigned and leaves the order ready. Missing deliveries or drivers return 404. Ineligible assignments return 409. Invalid request data returns 422 and storage failures return 500. Failed assignments leave saved data unchanged.
+
+Delivery retrieval is available to the owning customer, assigned restaurant staff and active admins. A successful request returns 200 with the delivery ID, order ID, driver ID (null if unassigned) and delivery status. Delivery information remains available after completion. Missing or invalid authentication returns 401, and inactive accounts return 403. Missing or inaccessible orders and missing deliveries return 404. Invalid order IDs return 422, and storage failures return 500. Retrieving delivery information does not modify saved data.
 
 Restaurant and menu browsing is public. Restaurant creation requires an active admin. Restaurant updates and menu changes require an active admin or assigned restaurant staff. `GET /auth/me` accepts any active account role and returns the signed-in account and its restaurant assignments without password hashes.
 
