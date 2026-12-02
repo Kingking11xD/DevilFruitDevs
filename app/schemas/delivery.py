@@ -28,7 +28,8 @@ class Delivery(BaseModel):
             raise ValueError("Delivery must have an assigned driver")
 
         return self
-    
+
+
 class DriverAssignment(BaseModel):
     """Request to assign a driver to a delivery."""
 

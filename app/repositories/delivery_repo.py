@@ -80,7 +80,7 @@ class DeliveryRepo:
             return delivery
 
         return update_shopping(self.file_path, add)
-    
+
     def assign_driver(
             self, delivery_id: int, driver_id: int,
             check: Callable[[dict[str, Any], dict[str, Any] | None], None]

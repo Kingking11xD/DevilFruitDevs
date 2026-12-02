@@ -1,9 +1,9 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
-from concurrent.futures import ThreadPoolExecutor
 from app.repositories.driver_repo import DriverRepo
 from app.repositories.delivery_repo import (
     DeliveryExistsError,

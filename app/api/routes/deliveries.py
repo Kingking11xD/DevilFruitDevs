@@ -98,7 +98,7 @@ def list_drivers(
     except (OSError, ValueError) as error:
         raise HTTPException(
             status_code=500, detail="Drivers could not be loaded") from error
-    
+
 
 @router.patch(
     "/deliveries/{delivery_id}/driver",
