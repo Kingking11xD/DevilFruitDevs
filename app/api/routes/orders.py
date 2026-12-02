@@ -1,6 +1,7 @@
 from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Path
-from app.api.dependencies import get_current_customer, get_current_manager
+from app.api.dependencies import (
+    get_current_customer, get_current_customer_or_admin, get_current_manager)
 from app.repositories.order_repo import OrderRepo
 from app.schemas.order import Order, OrderStatusUpdate
 from app.services.order_lifecycle import InvalidOrderTransitionError
@@ -105,3 +106,33 @@ def update_order_status(
         raise HTTPException(status_code=409, detail=str(error)) from error
     except (OSError, ValueError) as error:
         raise HTTPException(status_code=500, detail="Order status could not be saved") from error
+
+@router.post(
+    "/orders/{order_id}/cancel",
+    response_model=Order,
+    summary="Cancel a placed order",
+    description="The customer who placed the order, or an admin, cancels it while it is "
+    "still placed. Cancelled orders stay in order history with their saved details "
+    "and are not counted in revenue or top-item reports.",
+    responses={
+        401: {"description": "Authentication required or invalid"},
+        403: {"description": "Account is inactive or is restaurant staff"},
+        404: {"description": "Order not found (or it belongs to another customer)"},
+        409: {"description": "The order is no longer placed and can't be cancelled"},
+        422: {"description": "Invalid order ID"},
+        500: {"description": "Order could not be cancelled"},
+    },
+)
+def cancel_order(
+        order_id: Annotated[int, Path(gt=0)],
+        account: Annotated[dict[str, Any], Depends(get_current_customer_or_admin)],
+        service: Annotated[OrderService, Depends(get_order_service)]) -> dict[str, Any]:
+    try:
+        return service.cancel(account, order_id)
+    except OrderNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Order not found") from error
+    except InvalidOrderTransitionError as error:
+        raise HTTPException(
+            status_code=409, detail="Only placed orders can be cancelled") from error
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=500, detail="Order could not be cancelled") from error

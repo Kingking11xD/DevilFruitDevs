@@ -60,6 +60,7 @@ API documentation: `http://127.0.0.1:8000/docs`
 | GET | `/orders/{order_id}` | View one of your saved orders |
 | GET | `/management/orders` | View the orders you manage as restaurant staff or an admin |
 | PATCH | `/orders/{order_id}/status` | Move an order to preparing or ready as assigned staff or an admin |
+| POST | `/orders/{order_id}/cancel` | Cancel a placed order as its customer or an admin |
 | POST | `/orders/{order_id}/delivery` | Create a pending delivery for a ready order as an admin |
 | GET | `/drivers` | View all seeded drivers and their active status as an admin |
 | GET | `/reports/revenue` | View revenue by restaurant as an admin |
@@ -85,6 +86,8 @@ Cart, checkout and order endpoints require an active customer and only access th
 Checkout rechecks current prices and availability. A changed total returns 409 so the customer can review it; retrying a completed checkout returns the existing order with 200 instead of creating a duplicate.
 
 Order management requires an active admin or restaurant staff account. `GET /management/orders` returns every order for admins and only orders for assigned restaurants for staff, oldest first. `PATCH /orders/{order_id}/status` takes `{"status": "preparing"}` or `{"status": "ready"}` and moves an order one step: placed to preparing, then preparing to ready. Skipped, repeated or backward steps, and changes to dispatched, delivered or cancelled orders, return 409 and leave the order unchanged. Another restaurant's order returns 404, the same as a missing order. Only the status changes; saved items, prices, names and address stay as they were at checkout. Customers get 403.
+
+`POST /orders/{order_id}/cancel` cancels an order while it is still placed. The customer who placed it or an admin can cancel; restaurant staff get 403 and another customer's order returns 404. Once an order is preparing or later, cancelling returns 409 and the order is unchanged. Cancelled orders stay in order history with their saved details, count under `cancelled` in order-count reports and are left out of revenue and top items.
 
 Order statuses follow `placed -> preparing -> ready -> out_for_delivery -> delivered`. Only a placed order can be cancelled. Delivered and cancelled orders are final. The rules are in `app/services/order_lifecycle.py`; any code that changes an order's status should use `check_order_transition` inside the same locked write.
 
