@@ -24,8 +24,18 @@ def shopping_path(tmp_path: Path) -> Path:
     shopping = {
         "carts": [],
         "orders": [
-            {"id": 1, "status": "ready"},
-            {"id": 2, "status": "placed"},
+            {
+                "id": 1,
+                "status": "ready",
+                "customer_id": 10,
+                "restaurant_id": 20,
+            },
+            {
+                "id": 2,
+                "status": "placed",
+                "customer_id": 11,
+                "restaurant_id": 21,
+            },
         ],
         "deliveries": [],
     }
@@ -550,3 +560,215 @@ def test_assignment_invalid_saved_driver(
     assert response.json()["detail"] == "Driver assignment could not be saved"
     assert shopping_path.read_bytes() == before
     assert driver_path.read_bytes() == drivers_before
+
+
+@pytest.mark.parametrize(
+    "account",
+    [
+        ADMIN,
+        {"id": 10, "role": "customer", "active": True},
+        {
+            "id": 2,
+            "role": "restaurant_user",
+            "active": True,
+            "managed_restaurant_ids": [20],
+        },
+    ],
+)
+def test_get_delivery_authorized(
+        app: FastAPI, shopping_path: Path, account: dict
+) -> None:
+    """Test that authorized accounts can retrieve delivery information."""
+    delivery = DeliveryRepo(shopping_path).create(1)
+    app.dependency_overrides[get_current_account] = lambda: account
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).get("/orders/1/delivery")
+
+    assert response.status_code == 200
+    assert response.json() == delivery
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"Authorization": "Bearer invalid-token"}],
+)
+def test_get_delivery_requires_authentication(
+        app: FastAPI, shopping_path: Path, headers: dict
+) -> None:
+    """Test that missing or invalid authentication is rejected."""
+    DeliveryRepo(shopping_path).create(1)
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).get(
+        "/orders/1/delivery", headers=headers
+    )
+
+    assert response.status_code == 401
+    assert shopping_path.read_bytes() == before
+
+
+def test_get_delivery_rejects_inactive_account(
+        app: FastAPI, shopping_path: Path
+) -> None:
+    """Test that inactive accounts cannot retrieve deliveries."""
+    def inactive_account() -> dict:
+        raise HTTPException(
+            status_code=403, detail="Account is inactive"
+        )
+
+    app.dependency_overrides[get_current_account] = inactive_account
+    DeliveryRepo(shopping_path).create(1)
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).get("/orders/1/delivery")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Account is inactive"
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "account",
+    [
+        {"id": 11, "role": "customer", "active": True},
+        {
+            "id": 2,
+            "role": "restaurant_user",
+            "active": True,
+            "managed_restaurant_ids": [21],
+        },
+    ],
+)
+def test_get_delivery_unauthorized(
+        app: FastAPI, shopping_path: Path, account: dict
+) -> None:
+    """Test that inaccessible orders are treated as missing."""
+    DeliveryRepo(shopping_path).create(1)
+    app.dependency_overrides[get_current_account] = lambda: account
+    before = shopping_path.read_bytes()
+
+    client = TestClient(app)
+    response = client.get("/orders/1/delivery")
+    missing = client.get("/orders/99/delivery")
+
+    assert response.status_code == 404
+    assert missing.status_code == 404
+    assert response.json() == missing.json()
+    assert response.json()["detail"] == "Order not found"
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "order_id, detail",
+    [
+        (99, "Order not found"),
+        (1, "Delivery not found"),
+    ],
+)
+def test_get_delivery_not_found(
+        signed_in: TestClient,
+        shopping_path: Path,
+        order_id: int,
+        detail: str
+) -> None:
+    """Test that missing orders and deliveries return 404."""
+    before = shopping_path.read_bytes()
+
+    response = signed_in.get(f"/orders/{order_id}/delivery")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == detail
+    assert shopping_path.read_bytes() == before
+
+
+def test_get_completed_delivery(
+        signed_in: TestClient, shopping_path: Path
+) -> None:
+    """Test that completed delivery information remains accessible."""
+    DeliveryRepo(shopping_path).create(1)
+
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["deliveries"][0].update({
+        "driver_id": 1,
+        "status": "delivered",
+    })
+    shopping["orders"][0]["status"] = "delivered"
+    shopping_path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    before = shopping_path.read_bytes()
+
+    response = signed_in.get("/orders/1/delivery")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": 1,
+        "order_id": 1,
+        "driver_id": 1,
+        "status": "delivered",
+    }
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("order_id", ["0", "abc"])
+def test_get_delivery_invalid_order_id(
+        signed_in: TestClient, shopping_path: Path, order_id: str
+) -> None:
+    """Test that invalid order IDs return 422."""
+    before = shopping_path.read_bytes()
+
+    response = signed_in.get(f"/orders/{order_id}/delivery")
+
+    assert response.status_code == 422
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("malformed", [True, False])
+def test_get_delivery_storage_error(
+        signed_in: TestClient, shopping_path: Path, malformed: bool
+) -> None:
+    """Test that storage read errors return 500."""
+    if malformed:
+        shopping_path.write_text("[]", encoding="utf-8")
+    else:
+        shopping_path.unlink()
+
+    response = signed_in.get("/orders/1/delivery")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Delivery could not be loaded"
+
+    if malformed:
+        assert shopping_path.read_text(encoding="utf-8") == "[]"
+    else:
+        assert not shopping_path.exists()
+
+
+@pytest.mark.parametrize(
+    "invalid_record",
+    ["delivery_status", "order_ownership"],
+)
+def test_get_delivery_invalid_saved_record(
+        signed_in: TestClient,
+        shopping_path: Path,
+        invalid_record: str
+) -> None:
+    """Test that malformed saved records return 500."""
+    DeliveryRepo(shopping_path).create(1)
+
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    if invalid_record == "delivery_status":
+        shopping["deliveries"][0]["status"] = "invalid"
+    else:
+        del shopping["orders"][0]["restaurant_id"]
+
+    shopping_path.write_text(json.dumps(shopping), encoding="utf-8")
+    before = shopping_path.read_bytes()
+
+    response = signed_in.get("/orders/1/delivery")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Delivery could not be loaded"
+    assert shopping_path.read_bytes() == before
