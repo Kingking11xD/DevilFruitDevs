@@ -6,6 +6,8 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from app.api import dependencies
+from app.services import token_service
 from app.api.dependencies import get_current_account
 from app.api.routes.deliveries import get_delivery_service, router
 from app.repositories.delivery_repo import DeliveryRepo
@@ -610,19 +612,43 @@ def test_get_delivery_requires_authentication(
 
 
 def test_get_delivery_rejects_inactive_account(
-        app: FastAPI, shopping_path: Path
+        app: FastAPI,
+        shopping_path: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Test that inactive accounts cannot retrieve deliveries."""
-    def inactive_account() -> dict:
-        raise HTTPException(
-            status_code=403, detail="Account is inactive"
-        )
+    """Test that an old token cannot retrieve a delivery after deactivation."""
+    accounts_path = tmp_path / "accounts.json"
+    accounts_path.write_text("[]", encoding="utf-8")
 
-    app.dependency_overrides[get_current_account] = inactive_account
-    DeliveryRepo(shopping_path).create(1)
+    monkeypatch.setattr(dependencies.repository, "file_path", accounts_path)
+    monkeypatch.setattr(token_service, "sessions", {})
+
+    account = dependencies.account_service.register_customer(
+        "Test Customer", "customer@example.com", "test-password-123"
+    )
+
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["orders"][0]["customer_id"] = account["id"]
+    shopping_path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    delivery = DeliveryRepo(shopping_path).create(1)
+
+    token = token_service.create_access_token(account["id"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client = TestClient(app)
     before = shopping_path.read_bytes()
 
-    response = TestClient(app).get("/orders/1/delivery")
+    response = client.get("/orders/1/delivery", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json() == delivery
+    assert shopping_path.read_bytes() == before
+
+    dependencies.account_service.deactivate(account["id"])
+
+    response = client.get("/orders/1/delivery", headers=headers)
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Account is inactive"
