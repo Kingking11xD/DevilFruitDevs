@@ -5,6 +5,7 @@ from typing import Any
 
 from app.repositories.json_store import data_path, read_shopping, update_shopping
 from app.schemas.order import Order
+from app.services.order_lifecycle import check_order_transition
 
 def _created_at(order: dict[str, Any]) -> datetime:
     """set a timestamp for when order is saed"""
@@ -69,8 +70,11 @@ class OrderRepo:
 
             if order is None:
                 raise LookupError(f"Order {order_id} not found")
+            
+            if order is None:
+                raise LookupError(f"Order {order_id} not found")
 
-            # Validate the full updated record before changing anything
+            check_order_transition(order["status"], new_status)
             Order.model_validate({**order, "status": new_status})
             order["status"] = new_status  # Only the status changes; the snapshot stays as saved
             return dict(order)
