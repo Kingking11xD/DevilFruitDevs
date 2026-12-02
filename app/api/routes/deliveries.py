@@ -4,9 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 
 from app.api.dependencies import get_current_admin
 from app.repositories.delivery_repo import DeliveryExistsError, DeliveryRepo
+from app.repositories.driver_repo import DriverRepo
+from app.schemas.driver import Driver
 from app.schemas.delivery import Delivery
 from app.services.delivery_service import DeliveryService, OrderNotReadyError
 from app.services.order_service import OrderNotFoundError
+from app.services.driver_service import DriverService
 
 
 router = APIRouter()
@@ -15,6 +18,11 @@ router = APIRouter()
 def get_delivery_service() -> DeliveryService:
     """Create the delivery service."""
     return DeliveryService(DeliveryRepo())
+
+
+def get_driver_service() -> DriverService:
+    """Create the driver service."""
+    return DriverService(DriverRepo())
 
 
 @router.post(
@@ -54,3 +62,29 @@ def create_delivery(
     except (OSError, ValueError) as error:
         raise HTTPException(
             status_code=500, detail="Delivery could not be saved") from error
+
+
+@router.get(
+    "/drivers",
+    response_model=list[Driver],
+    status_code=200,
+    summary="List drivers",
+    description="List all seeded drivers and their active status. "
+    "Only active administrators can view drivers. "
+    "Only active drivers are eligible for assignment.",
+    responses={
+        401: {"description": "Authentication required or invalid"},
+        403: {"description": "Account is inactive or is not an administrator"},
+        500: {"description": "Drivers could not be loaded"},
+    },
+)
+def list_drivers(
+        account: Annotated[dict[str, Any], Depends(get_current_admin)],
+        service: Annotated[DriverService, Depends(get_driver_service)],
+) -> list[Driver]:
+    """Return all drivers."""
+    try:
+        return service.list_drivers()
+    except (OSError, ValueError) as error:
+        raise HTTPException(
+            status_code=500, detail="Drivers could not be loaded") from error
