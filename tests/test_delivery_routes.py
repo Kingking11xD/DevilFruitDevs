@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.api.dependencies import get_current_account
 from app.api.routes.deliveries import get_delivery_service, router
 from app.repositories.delivery_repo import DeliveryRepo
+from app.repositories.driver_repo import DriverRepo
 from app.repositories import json_store
 from app.services.delivery_service import DeliveryService
 
@@ -33,12 +34,30 @@ def shopping_path(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def app(shopping_path: Path) -> Iterator[FastAPI]:
-    """Create an app with isolated delivery data."""
+def driver_path(tmp_path: Path) -> Path:
+    """Create a temporary driver file."""
+    path = tmp_path / "drivers.json"
+    drivers = [
+        {"id": 1, "name": "Sanji", "active": True},
+        {"id": 2, "name": "Usopp", "active": True},
+        {"id": 3, "name": "Zoro", "active": False},
+    ]
+    path.write_text(json.dumps(drivers), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def app(
+        shopping_path: Path, driver_path: Path
+) -> Iterator[FastAPI]:
+    """Create an app with isolated delivery and driver data."""
     test_app = FastAPI()
     test_app.include_router(router)
     test_app.dependency_overrides[get_delivery_service] = (
-        lambda: DeliveryService(DeliveryRepo(shopping_path))
+        lambda: DeliveryService(
+            DeliveryRepo(shopping_path),
+            DriverRepo(driver_path),
+        )
     )
     yield test_app
     test_app.dependency_overrides.clear()
@@ -226,4 +245,283 @@ def test_delivery_failed_save(
 
     assert response.status_code == 500
     assert response.json()["detail"] == "Delivery could not be saved"
+    assert shopping_path.read_bytes() == before
+
+
+def test_assign_driver(
+        signed_in: TestClient, shopping_path: Path
+) -> None:
+    """Test that an admin can assign an active driver."""
+    created = signed_in.post("/orders/1/delivery")
+    assert created.status_code == 201
+
+    response = signed_in.patch(
+        "/deliveries/1/driver", json={"driver_id": 1}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": 1,
+        "order_id": 1,
+        "driver_id": 1,
+        "status": "assigned",
+    }
+
+    saved = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    assert saved["deliveries"] == [response.json()]
+    assert saved["orders"][0]["status"] == "ready"
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"Authorization": "Bearer invalid-token"}],
+)
+def test_assignment_requires_authentication(
+        app: FastAPI, shopping_path: Path, headers: dict
+) -> None:
+    """Test that missing or invalid authentication is rejected."""
+    DeliveryRepo(shopping_path).create(1)
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).patch(
+        "/deliveries/1/driver",
+        json={"driver_id": 1},
+        headers=headers,
+    )
+
+    assert response.status_code == 401
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("role", ["customer", "restaurant_user"])
+def test_assignment_rejects_non_admin(
+        app: FastAPI, shopping_path: Path, role: str
+) -> None:
+    """Test that only administrators can assign drivers."""
+    app.dependency_overrides[get_current_account] = (
+        lambda: {**ADMIN, "role": role}
+    )
+
+    DeliveryRepo(shopping_path).create(1)
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).patch(
+        "/deliveries/1/driver", json={"driver_id": 1}
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Administrator account required"
+    assert shopping_path.read_bytes() == before
+
+
+def test_assignment_rejects_inactive_admin(
+        app: FastAPI, shopping_path: Path
+) -> None:
+    """Test that inactive administrators cannot assign drivers."""
+    def inactive_account() -> dict:
+        raise HTTPException(
+            status_code=403, detail="Account is inactive"
+        )
+
+    app.dependency_overrides[get_current_account] = inactive_account
+
+    DeliveryRepo(shopping_path).create(1)
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).patch(
+        "/deliveries/1/driver", json={"driver_id": 1}
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Account is inactive"
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "delivery_id, driver_id, detail",
+    [
+        (99, 1, "Delivery not found"),
+        (1, 99, "Driver not found"),
+    ],
+)
+def test_assignment_not_found(
+        signed_in: TestClient,
+        shopping_path: Path,
+        delivery_id: int,
+        driver_id: int,
+        detail: str
+) -> None:
+    """Test that missing deliveries and drivers return 404."""
+    DeliveryRepo(shopping_path).create(1)
+    before = shopping_path.read_bytes()
+
+    response = signed_in.patch(
+        f"/deliveries/{delivery_id}/driver",
+        json={"driver_id": driver_id},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == detail
+    assert shopping_path.read_bytes() == before
+
+
+def test_assignment_rejects_inactive_driver(
+        signed_in: TestClient, shopping_path: Path
+) -> None:
+    """Test that inactive drivers cannot be assigned."""
+    DeliveryRepo(shopping_path).create(1)
+    before = shopping_path.read_bytes()
+
+    response = signed_in.patch(
+        "/deliveries/1/driver", json={"driver_id": 3}
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Driver is inactive"
+    assert shopping_path.read_bytes() == before
+
+
+def test_assignment_rejects_non_pending_delivery(
+        signed_in: TestClient, shopping_path: Path
+) -> None:
+    """Test that an assigned delivery cannot be reassigned."""
+    DeliveryRepo(shopping_path).create(1)
+
+    first = signed_in.patch(
+        "/deliveries/1/driver", json={"driver_id": 1}
+    )
+    assert first.status_code == 200
+
+    before = shopping_path.read_bytes()
+
+    response = signed_in.patch(
+        "/deliveries/1/driver", json={"driver_id": 2}
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Delivery is not pending"
+    assert shopping_path.read_bytes() == before
+
+
+def test_assignment_rejects_order_not_ready(
+        signed_in: TestClient, shopping_path: Path
+) -> None:
+    """Test that assignment requires a ready order."""
+    DeliveryRepo(shopping_path).create(2)
+    before = shopping_path.read_bytes()
+
+    response = signed_in.patch(
+        "/deliveries/1/driver", json={"driver_id": 1}
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Order is not ready"
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"driver_id": "1"},
+        {"driver_id": True},
+        {"driver_id": 0},
+        {"driver_id": 1, "status": "assigned"},
+    ],
+)
+def test_assignment_invalid_body(
+        signed_in: TestClient, shopping_path: Path, data: dict
+) -> None:
+    """Test that invalid request bodies return 422."""
+    DeliveryRepo(shopping_path).create(1)
+    before = shopping_path.read_bytes()
+
+    response = signed_in.patch(
+        "/deliveries/1/driver", json=data
+    )
+
+    assert response.status_code == 422
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("delivery_id", ["0", "abc"])
+def test_assignment_invalid_delivery_id(
+        signed_in: TestClient,
+        shopping_path: Path,
+        delivery_id: str
+) -> None:
+    """Test that invalid delivery IDs return 422."""
+    before = shopping_path.read_bytes()
+
+    response = signed_in.patch(
+        f"/deliveries/{delivery_id}/driver",
+        json={"driver_id": 1},
+    )
+
+    assert response.status_code == 422
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "filename, malformed",
+    [
+        ("shopping.json", False),
+        ("shopping.json", True),
+        ("drivers.json", False),
+    ],
+)
+def test_assignment_storage_error(
+        signed_in: TestClient,
+        shopping_path: Path,
+        driver_path: Path,
+        filename: str,
+        malformed: bool
+) -> None:
+    """Test that storage read errors return 500."""
+    DeliveryRepo(shopping_path).create(1)
+
+    path = shopping_path if filename == "shopping.json" else driver_path
+
+    if malformed:
+        path.write_text("[]", encoding="utf-8")
+    else:
+        path.unlink()
+
+    before = shopping_path.read_bytes() if shopping_path.exists() else None
+
+    response = signed_in.patch(
+        "/deliveries/1/driver", json={"driver_id": 1}
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Driver assignment could not be saved"
+
+    if before is None:
+        assert not shopping_path.exists()
+    else:
+        assert shopping_path.read_bytes() == before
+
+
+def test_assignment_failed_save(
+        signed_in: TestClient,
+        shopping_path: Path,
+        monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test that a failed assignment save preserves data."""
+    DeliveryRepo(shopping_path).create(1)
+    before = shopping_path.read_bytes()
+
+    def fail_replace(source, destination) -> None:
+        raise OSError("Simulated save failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json_store.os, "replace", fail_replace)
+
+        response = signed_in.patch(
+            "/deliveries/1/driver", json={"driver_id": 1}
+        )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Driver assignment could not be saved"
     assert shopping_path.read_bytes() == before
