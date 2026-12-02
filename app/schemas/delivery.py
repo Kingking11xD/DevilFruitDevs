@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 DeliveryStatus = Literal[
@@ -28,3 +28,11 @@ class Delivery(BaseModel):
             raise ValueError("Delivery must have an assigned driver")
 
         return self
+
+
+class DriverAssignment(BaseModel):
+    """Request to assign a driver to a delivery."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    driver_id: int = Field(strict=True, gt=0)

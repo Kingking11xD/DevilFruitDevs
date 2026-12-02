@@ -3,11 +3,21 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Path
 
 from app.api.dependencies import get_current_admin
-from app.repositories.delivery_repo import DeliveryExistsError, DeliveryRepo
+from app.repositories.delivery_repo import (
+    DeliveryExistsError,
+    DeliveryNotFoundError,
+    DeliveryRepo,
+)
 from app.repositories.driver_repo import DriverRepo
 from app.schemas.driver import Driver
-from app.schemas.delivery import Delivery
-from app.services.delivery_service import DeliveryService, OrderNotReadyError
+from app.schemas.delivery import Delivery, DriverAssignment
+from app.services.delivery_service import (
+    DeliveryService,
+    DeliveryNotPendingError,
+    DriverInactiveError,
+    DriverNotFoundError,
+    OrderNotReadyError,
+)
 from app.services.order_service import OrderNotFoundError
 from app.services.driver_service import DriverService
 
@@ -17,7 +27,7 @@ router = APIRouter()
 
 def get_delivery_service() -> DeliveryService:
     """Create the delivery service."""
-    return DeliveryService(DeliveryRepo())
+    return DeliveryService(DeliveryRepo(), DriverRepo())
 
 
 def get_driver_service() -> DriverService:
@@ -88,3 +98,45 @@ def list_drivers(
     except (OSError, ValueError) as error:
         raise HTTPException(
             status_code=500, detail="Drivers could not be loaded") from error
+
+
+@router.patch(
+    "/deliveries/{delivery_id}/driver",
+    response_model=Delivery,
+    status_code=200,
+    summary="Assign a driver to a delivery",
+    description="Assign an active driver to a pending delivery. "
+    "Only active administrators can assign drivers. "
+    "The associated order must be ready and remains ready.",
+    responses={
+        401: {"description": "Authentication required or invalid"},
+        403: {"description": "Account is inactive or is not an administrator"},
+        404: {"description": "Delivery or driver not found"},
+        409: {"description": "Delivery, driver or order is not eligible"},
+        422: {"description": "Invalid delivery ID or request data"},
+        500: {"description": "Driver assignment could not be saved"},
+    },
+)
+def assign_driver(
+        delivery_id: Annotated[int, Path(gt=0)],
+        assignment: DriverAssignment,
+        account: Annotated[dict[str, Any], Depends(get_current_admin)],
+        service: Annotated[DeliveryService, Depends(get_delivery_service)],
+) -> dict[str, Any]:
+    """Assign a driver to an eligible delivery."""
+    try:
+        return service.assign_driver(delivery_id, assignment.driver_id)
+    except (DeliveryNotFoundError, DriverNotFoundError) as error:
+        raise HTTPException(
+            status_code=404, detail=str(error)) from error
+    except (
+        DriverInactiveError,
+        DeliveryNotPendingError,
+        OrderNotReadyError,
+    ) as error:
+        raise HTTPException(
+            status_code=409, detail=str(error)) from error
+    except (OSError, ValueError) as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Driver assignment could not be saved") from error

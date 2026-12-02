@@ -5,7 +5,11 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from app.repositories.delivery_repo import DeliveryExistsError, DeliveryRepo
+from app.repositories.delivery_repo import (
+    DeliveryExistsError,
+    DeliveryNotFoundError,
+    DeliveryRepo,
+)
 from app.repositories import json_store
 
 
@@ -316,3 +320,81 @@ def test_delivery_repo_failed_order_check(shopping_path: Path) -> None:
 
     assert shopping_path.read_bytes() == before
     assert len(repo.get_all()) == 1
+
+
+def test_delivery_repo_assign_driver(shopping_path: Path) -> None:
+    """Test that driver assignment is saved."""
+    repo = DeliveryRepo(shopping_path)
+    delivery = repo.create(1)
+
+    before = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    def check(delivery, order) -> None:
+        assert delivery["status"] == "pending"
+        assert order == {"id": 1}
+
+    updated = repo.assign_driver(delivery["id"], 2, check)
+
+    assert updated == {
+        "id": delivery["id"],
+        "order_id": 1,
+        "driver_id": 2,
+        "status": "assigned",
+    }
+    assert repo.get_by_id(delivery["id"]) == updated
+
+    after = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    assert after["deliveries"] == [updated]
+    assert after["orders"] == before["orders"]
+    assert after["carts"] == before["carts"]
+
+
+def test_delivery_repo_assign_missing_delivery(shopping_path: Path) -> None:
+    """Test that assigning a missing delivery leaves data unchanged."""
+    repo = DeliveryRepo(shopping_path)
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(DeliveryNotFoundError):
+        repo.assign_driver(99, 1, lambda delivery, order: None)
+
+    assert shopping_path.read_bytes() == before
+
+
+def test_delivery_repo_failed_assignment_check(shopping_path: Path) -> None:
+    """Test that failed assignment validation leaves data unchanged."""
+    repo = DeliveryRepo(shopping_path)
+    delivery = repo.create(1)
+    before = shopping_path.read_bytes()
+
+    def check(delivery, order) -> None:
+        raise ValueError("Assignment rejected")
+
+    with pytest.raises(ValueError, match="Assignment rejected"):
+        repo.assign_driver(delivery["id"], 1, check)
+
+    assert shopping_path.read_bytes() == before
+
+
+def test_delivery_repo_failed_assignment_save(
+        shopping_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test that a failed assignment save leaves data unchanged."""
+    repo = DeliveryRepo(shopping_path)
+    delivery = repo.create(1)
+    before = shopping_path.read_bytes()
+
+    def fail_replace(source, destination) -> None:
+        raise OSError("Simulated save failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json_store.os, "replace", fail_replace)
+
+        with pytest.raises(OSError):
+            repo.assign_driver(
+                delivery["id"], 1, lambda delivery, order: None
+            )
+
+    assert shopping_path.read_bytes() == before
+    assert repo.get_by_id(delivery["id"]) == delivery
+    assert list(shopping_path.parent.iterdir()) == [shopping_path]

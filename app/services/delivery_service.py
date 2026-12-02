@@ -1,6 +1,8 @@
 from typing import Any
 
 from app.repositories.delivery_repo import DeliveryRepo
+from app.repositories.driver_repo import DriverRepo
+from app.schemas.driver import Driver
 from app.services.order_service import OrderNotFoundError
 
 
@@ -8,12 +10,28 @@ class OrderNotReadyError(Exception):
     """Raised when an order is not ready for delivery."""
 
 
+class DriverNotFoundError(Exception):
+    """Raised when a driver does not exist."""
+
+
+class DriverInactiveError(Exception):
+    """Raised when a driver is inactive."""
+
+
+class DeliveryNotPendingError(Exception):
+    """Raised when a delivery is not pending."""
+
+
 class DeliveryService:
     """Handle delivery operations."""
 
-    def __init__(self, repository: DeliveryRepo) -> None:
-        """Initialize the service with a delivery repository."""
+    def __init__(
+            self, repository: DeliveryRepo,
+            driver_repository: DriverRepo | None = None
+    ) -> None:
+        """Initialize the service with delivery and driver repositories."""
         self.repository = repository
+        self.driver_repository = driver_repository or DriverRepo()
 
     def create_for_order(self, order_id: int) -> dict[str, Any]:
         """Create a pending delivery for a ready order."""
@@ -26,3 +44,29 @@ class DeliveryService:
                 raise OrderNotReadyError("Order is not ready")
 
         return self.repository.create(order_id, check_order=check_order)
+
+    def assign_driver(
+            self, delivery_id: int, driver_id: int
+    ) -> dict[str, Any]:
+        """Assign an active driver to a pending delivery."""
+        driver = self.driver_repository.get_by_id(driver_id)
+
+        if driver is None:
+            raise DriverNotFoundError("Driver not found")
+
+        validated_driver = Driver.model_validate(driver)
+
+        if not validated_driver.active:
+            raise DriverInactiveError("Driver is inactive")
+
+        def check(
+                delivery: dict[str, Any],
+                order: dict[str, Any] | None
+        ) -> None:
+            if delivery["status"] != "pending":
+                raise DeliveryNotPendingError("Delivery is not pending")
+
+            if order is None or order["status"] != "ready":
+                raise OrderNotReadyError("Order is not ready")
+
+        return self.repository.assign_driver(delivery_id, driver_id, check)
