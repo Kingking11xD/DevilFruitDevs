@@ -639,3 +639,138 @@ def test_failed_completion_save_keeps_records_consistent(
     assert saved["orders"] == [{**order, "status": "delivered"}]
     assert saved["deliveries"] == [completed_delivery]
     assert saved["carts"] == json.loads(before)["carts"]
+
+
+def test_delivery_permissions_with_real_accounts(
+        client: TestClient, tmp_path: Path
+) -> None:
+    """Test delivery permissions using real accounts and tokens."""
+    customer = customer_headers(client)
+    other_customer = customer_headers(
+        client, "other@example.com"
+    )
+    staff = staff_headers(
+        "restaurant_user", [1], "staff@example.com"
+    )
+    other_staff = staff_headers(
+        "restaurant_user", [2], "other-staff@example.com"
+    )
+    admin = staff_headers(
+        "admin", [], "admin@example.com"
+    )
+
+    order = place_order(client, customer)
+    order_id = order["id"]
+    prepare_order(client, staff, order_id)
+
+    delivery_url = f"/orders/{order_id}/delivery"
+    shopping_path = tmp_path / "shopping.json"
+    before = shopping_path.read_bytes()
+
+    # Only administrators can create deliveries
+    for headers in (customer, other_customer, staff, other_staff):
+        response = client.post(delivery_url, headers=headers)
+        assert response.status_code == 403
+        assert shopping_path.read_bytes() == before
+
+    response = client.post(delivery_url)
+    assert response.status_code == 401
+    assert shopping_path.read_bytes() == before
+
+    # Administrator creates the delivery
+    response = client.post(delivery_url, headers=admin)
+    assert response.status_code == 201
+
+    delivery = response.json()
+    delivery_id = delivery["id"]
+    driver_url = f"/deliveries/{delivery_id}/driver"
+    status_url = f"/deliveries/{delivery_id}/status"
+
+    before = shopping_path.read_bytes()
+
+    # Authorized accounts can retrieve the delivery
+    for headers in (customer, staff, admin):
+        response = client.get(delivery_url, headers=headers)
+        assert response.status_code == 200
+        assert response.json() == delivery
+
+    # Unrelated customers and staff cannot retrieve it
+    for headers in (other_customer, other_staff):
+        response = client.get(delivery_url, headers=headers)
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Order not found"
+
+    response = client.get(delivery_url)
+    assert response.status_code == 401
+
+    # Non-admin accounts cannot manage deliveries or view reports
+    for headers in (customer, other_customer, staff, other_staff):
+        assert client.get(
+            "/drivers", headers=headers
+        ).status_code == 403
+
+        assert client.patch(
+            driver_url,
+            headers=headers,
+            json={"driver_id": 1}
+        ).status_code == 403
+
+        for status in ("out_for_delivery", "delivered"):
+            assert client.patch(
+                status_url,
+                headers=headers,
+                json={"status": status}
+            ).status_code == 403
+
+        for url in (
+            "/reports/revenue",
+            "/reports/top-items",
+            "/reports/order-counts"
+        ):
+            assert client.get(url, headers=headers).status_code == 403
+
+        assert shopping_path.read_bytes() == before
+
+    # Unauthenticated management requests are rejected
+    assert client.get("/drivers").status_code == 401
+
+    assert client.patch(
+        driver_url, json={"driver_id": 1}
+    ).status_code == 401
+
+    assert client.patch(
+        status_url, json={"status": "out_for_delivery"}
+    ).status_code == 401
+
+    assert shopping_path.read_bytes() == before
+
+    # A deactivated administrator cannot use an existing token
+    account = dependencies.repository.get_by_email(
+        "admin@example.com"
+    )
+    assert account is not None
+    dependencies.account_service.deactivate(account["id"])
+
+    assert client.get(
+        delivery_url, headers=admin
+    ).status_code == 403
+
+    assert client.get(
+        "/drivers", headers=admin
+    ).status_code == 403
+
+    assert client.patch(
+        driver_url,
+        headers=admin,
+        json={"driver_id": 1}
+    ).status_code == 403
+
+    assert client.patch(
+        status_url,
+        headers=admin,
+        json={"status": "out_for_delivery"}
+    ).status_code == 403
+
+    # Rejected requests leave the order and delivery unchanged
+    assert shopping_path.read_bytes() == before
+    assert_states(client, customer, order_id, "ready", "pending")
