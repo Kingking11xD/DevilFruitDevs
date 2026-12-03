@@ -2,21 +2,21 @@ from collections.abc import Callable
 from typing import Any
 from app.repositories.order_repo import OrderRepo
 from app.services.order_lifecycle import InvalidOrderTransitionError, check_order_transition
-from app.services.permissions import require_role
+from app.services.permissions import (
+    PermissionDeniedError, require_restaurant_access, require_role)
 
 class OrderNotFoundError(Exception):
     """Raised when an order doesn't exist or belongs to another customer."""
 
 MANAGEMENT_STATUSES = {"preparing", "ready"}
 
-class OrderNotFoundError(Exception):
-    """Raised when an order doesn't exist or belongs to another customer."""
-
-
 def _can_manage(account: dict[str, Any], order: dict[str, Any]) -> bool:
     """Return whether an admin or staff account can manage this order."""
-    return (account["role"] == "admin"
-            or order["restaurant_id"] in account["managed_restaurant_ids"])
+    try:
+        require_restaurant_access(account, order["restaurant_id"])
+    except PermissionDeniedError:
+        return False
+    return True
 
 class OrderService:
     """Retrieve orders for the signed-in customer."""

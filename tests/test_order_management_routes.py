@@ -129,7 +129,21 @@ def test_invalid_step_returns_409(
     assert response.status_code == 409
     assert path.read_bytes() == before
 
+@pytest.mark.parametrize("current", ["out_for_delivery", "delivered", "cancelled"])
+@pytest.mark.parametrize("status", ["preparing", "ready"])
+def test_dispatched_or_final_order_returns_409(
+        app: FastAPI, path: Path, current: str, status: str) -> None:
+    """Test that dispatched, delivered and cancelled orders can't be moved back by staff."""
+    shopping = json.loads(path.read_text(encoding="utf-8"))
+    shopping["orders"][0]["status"] = current
+    path.write_text(json.dumps(shopping), encoding="utf-8")
+    before = path.read_bytes()
 
+    response = client_as(app, STAFF).patch(STATUS_URL.format(1), json={"status": status})
+
+    assert response.status_code == 409
+    assert path.read_bytes() == before
+    
 @pytest.mark.parametrize("order_id", [2, 999])
 def test_inaccessible_or_missing_order_returns_404(app: FastAPI, path: Path, order_id: int) -> None:
     """Test that another restaurant's order looks the same as a missing order."""
