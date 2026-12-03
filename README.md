@@ -64,7 +64,7 @@ API documentation: `http://127.0.0.1:8000/docs`
 | GET | `/orders/{order_id}/delivery` | View delivery information as the owning customer, assigned restaurant staff or an admin |
 | GET | `/drivers` | View all seeded drivers and their active status as an admin |
 | PATCH | `/deliveries/{delivery_id}/driver` | Assign an active driver to a pending delivery as an admin |
-| PATCH | `/deliveries/{delivery_id}/status` | Dispatch an assigned delivery for a ready order as an admin |
+| PATCH | `/deliveries/{delivery_id}/status` | Dispatch or complete a delivery as an admin |
 | GET | `/reports/revenue` | View revenue by restaurant as an admin |
 | GET | `/reports/top-items` | View most-ordered items from delivered orders as an admin |
 | GET | `/reports/order-counts` | View counts for all order statuses as an admin |
@@ -98,6 +98,8 @@ Driver listing requires an active admin and returns all seeded drivers with thei
 Driver assignment requires an active admin and a request body containing a positive integer `driver_id`. The driver must be active, the delivery must be pending, and the associated order must be ready. A successful assignment returns 200, changes the delivery status to assigned and leaves the order ready. Missing deliveries or drivers return 404. Ineligible assignments return 409. Invalid request data returns 422 and storage failures return 500. Failed assignments leave saved data unchanged.
 
 Delivery dispatch requires an active admin and a request body containing `{"status": "out_for_delivery"}`. The delivery must be assigned with a driver, and the associated order must be ready. A successful dispatch returns 200 and changes both the delivery and order statuses to out_for_delivery in a single atomic write. The assigned driver and other saved data remain unchanged. Missing deliveries return 404. Ineligible deliveries or orders return 409. Invalid request data returns 422, and storage failures or malformed saved records return 500. Failed dispatches leave both records unchanged.
+
+To complete a delivery, an administrator sends `{"status": "delivered"}` to `PATCH /deliveries/{delivery_id}/status`. Both the delivery and its associated order must have `out_for_delivery` status. Their statuses are updated to `delivered` in a single atomic write, preserving the historical order snapshot and driver assignment. Completed deliveries and orders remain available for retrieval. Invalid transitions are rejected, and failed updates leave both records unchanged.
 
 Delivery retrieval is available to the owning customer, assigned restaurant staff and active admins. A successful request returns 200 with the delivery ID, order ID, driver ID (null if unassigned) and delivery status. Delivery information remains available after completion. Missing or invalid authentication returns 401, and inactive accounts return 403. Missing or inaccessible orders and missing deliveries return 404. Invalid order IDs return 422, and storage failures return 500. Retrieving delivery information does not modify saved data.
 
