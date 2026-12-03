@@ -958,14 +958,14 @@ def test_dispatch_delivery(
     "headers",
     [{}, {"Authorization": "Bearer invalid-token"}],
 )
-def test_dispatch_requires_authentication(
+def test_delivery_status_requires_authentication(
         app: FastAPI,
         shopping_path: Path,
         assigned_delivery: dict,
         headers: dict,
         target: str
 ) -> None:
-    """Test that dispatch requires valid authentication."""
+    """Test that delivery status updates require valid authentication."""
     app.dependency_overrides.pop(get_current_account)
     before = shopping_path.read_bytes()
 
@@ -981,14 +981,14 @@ def test_dispatch_requires_authentication(
 
 @pytest.mark.parametrize("target", ["out_for_delivery", "delivered"])
 @pytest.mark.parametrize("role", ["customer", "restaurant_user"])
-def test_dispatch_rejects_non_admin(
+def test_delivery_status_rejects_non_admin(
         app: FastAPI,
         shopping_path: Path,
         assigned_delivery: dict,
         role: str,
         target: str
 ) -> None:
-    """Test that only administrators can dispatch deliveries."""
+    """Test that only administrators can update delivery statuses."""
     app.dependency_overrides[get_current_account] = (
         lambda: {**ADMIN, "role": role}
     )
@@ -1006,10 +1006,10 @@ def test_dispatch_rejects_non_admin(
 
 
 @pytest.mark.parametrize("target", ["out_for_delivery", "delivered"])
-def test_dispatch_missing_delivery(
+def test_delivery_status_missing_delivery(
         signed_in: TestClient, shopping_path: Path, target: str
 ) -> None:
-    """Test that dispatching a missing delivery returns 404."""
+    """Test that updating a missing delivery returns 404."""
     before = shopping_path.read_bytes()
 
     response = signed_in.patch(
@@ -1092,13 +1092,13 @@ def test_dispatch_ineligible_order(
     {"status": "out_for_delivery", "driver_id": 1},
     {"status": "delivered", "driver_id": 1},
 ])
-def test_dispatch_invalid_body(
+def test_delivery_status_invalid_body(
         signed_in: TestClient,
         shopping_path: Path,
         assigned_delivery: dict,
         data: dict
 ) -> None:
-    """Test that invalid dispatch requests return 422."""
+    """Test that invalid status update requests return 422."""
     before = shopping_path.read_bytes()
 
     response = signed_in.patch(
@@ -1111,7 +1111,7 @@ def test_dispatch_invalid_body(
 
 @pytest.mark.parametrize("target", ["out_for_delivery", "delivered"])
 @pytest.mark.parametrize("delivery_id", ["0", "abc"])
-def test_dispatch_invalid_delivery_id(
+def test_delivery_status_invalid_delivery_id(
         signed_in: TestClient,
         shopping_path: Path,
         delivery_id: str,
@@ -1131,7 +1131,7 @@ def test_dispatch_invalid_delivery_id(
 
 @pytest.mark.parametrize("target", ["out_for_delivery", "delivered"])
 @pytest.mark.parametrize("malformed", [True, False])
-def test_dispatch_storage_error(
+def test_delivery_status_storage_error(
         signed_in: TestClient,
         shopping_path: Path,
         malformed: bool,
@@ -1165,7 +1165,7 @@ def test_dispatch_storage_error(
     ("orders", "id", True),
     ("orders", "subtotal", 999),
 ])
-def test_dispatch_invalid_saved_record(
+def test_delivery_status_invalid_saved_record(
         signed_in: TestClient,
         shopping_path: Path,
         assigned_delivery: dict,
@@ -1225,7 +1225,7 @@ def test_dispatch_failed_save(
 
 
 @pytest.mark.parametrize("target", ["out_for_delivery", "delivered"])
-def test_dispatch_rejects_inactive_admin(
+def test_delivery_status_rejects_inactive_admin(
         app: FastAPI,
         shopping_path: Path,
         assigned_delivery: dict,
@@ -1233,7 +1233,7 @@ def test_dispatch_rejects_inactive_admin(
         monkeypatch: pytest.MonkeyPatch,
         target: str
 ) -> None:
-    """Test that an old admin token cannot dispatch after deactivation."""
+    """Test that inactive administrators cannot update delivery statuses."""
     accounts_path = tmp_path / "accounts.json"
     accounts_path.write_text("[]", encoding="utf-8")
 
