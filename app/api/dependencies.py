@@ -66,6 +66,17 @@ def get_restaurant_manager(
 
     return account
 
+def get_current_customer_or_admin(
+        account: Annotated[dict[str, Any], Depends(get_current_account)]) -> dict[str, Any]:
+    """Allow customers and admins; ownership is checked later."""
+    try:
+        require_role(account, {"customer", "admin"})
+    except PermissionDeniedError as error:
+        raise HTTPException(
+            status_code=403, detail="Customer or administrator account required") from error
+
+    return account
+
 def get_current_manager(
         account: Annotated[dict[str, Any], Depends(get_current_account)]) -> dict[str, Any]:
     try:
