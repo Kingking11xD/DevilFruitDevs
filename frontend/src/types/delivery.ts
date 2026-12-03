@@ -1,7 +1,7 @@
 export interface Driver {
   id: number;
   name: string;
-  is_active: boolean;
+  active: boolean;
 }
 
 export interface Delivery {

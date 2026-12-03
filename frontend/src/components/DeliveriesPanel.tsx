@@ -16,6 +16,7 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
   const [orderIdInput, setOrderIdInput] = useState("");
   const [activeDelivery, setActiveDelivery] = useState<Delivery | null>(null);
   const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [driverError, setDriverError] = useState<string | null>(null);
   const [selectedDriverId, setSelectedDriverId] = useState<string>("");
   const [driverRefresh, setDriverRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -25,22 +26,29 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
   useEffect(() => {
     if (!isAdmin || !token.trim()) {
       setDrivers([]);
+      setDriverError(null);
       return;
     }
 
     let isCurrent = true;
 
     const loadDrivers = async () => {
+      setDriverError(null);
       try {
         const list = await fetchDrivers(token);
         if (!isCurrent) return;
         setDrivers(list);
-        const firstActive = list.find((d) => d.is_active);
+        const firstActive = list.find((d) => d.active);
         if (firstActive && !selectedDriverId) {
           setSelectedDriverId(String(firstActive.id));
         }
-      } catch {
-        if (isCurrent) setDrivers([]);
+      } catch (err) {
+        if (isCurrent) {
+          setDrivers([]);
+          setDriverError(
+            err instanceof Error ? err.message : "Failed to load couriers"
+          );
+        }
       }
     };
 
@@ -110,7 +118,7 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
     }
   };
 
-  const activeDrivers = drivers.filter((d) => d.is_active);
+  const activeDrivers = drivers.filter((d) => d.active);
 
   const primaryButtonStyle = {
     backgroundColor: "#8b0000",
@@ -316,7 +324,8 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #a67b5b", paddingBottom: "0.75rem" }}>
             <h3 style={{ margin: 0, color: "#3e2723", fontSize: "1.3rem" }}>
-              ⛵ Fleet Couriers ({activeDrivers.length} Active / {drivers.length} Total)
+              ⛵ Fleet Couriers
+              {!driverError && ` (${activeDrivers.length} Active / ${drivers.length} Total)`}
             </h3>
             <button
               type="button"
@@ -337,7 +346,22 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
             </button>
           </div>
 
-          {drivers.length === 0 ? (
+          {driverError ? (
+            <p
+              style={{
+                color: "#c62828",
+                fontWeight: "bold",
+                backgroundColor: "#ffebee",
+                padding: "0.75rem 1rem",
+                borderRadius: "4px",
+                border: "2px solid #c62828",
+                marginTop: "0.75rem",
+                marginBottom: 0,
+              }}
+            >
+              🚨 {driverError}
+            </p>
+          ) : drivers.length === 0 ? (
             <p style={{ fontStyle: "italic", color: "#3e2723", marginBottom: 0 }}>
               No couriers found in the manifest.
             </p>
@@ -360,7 +384,7 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
                   </span>
                   <span
                     style={{
-                      backgroundColor: driver.is_active ? "#2e7d32" : "#757575",
+                      backgroundColor: driver.active ? "#2e7d32" : "#757575",
                       color: "#fff",
                       padding: "0.2rem 0.6rem",
                       borderRadius: "4px",
@@ -368,7 +392,7 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
                       fontWeight: "bold",
                     }}
                   >
-                    {driver.is_active ? "On Duty" : "Off Duty"}
+                    {driver.active ? "On Duty" : "Off Duty"}
                   </span>
                 </li>
               ))}

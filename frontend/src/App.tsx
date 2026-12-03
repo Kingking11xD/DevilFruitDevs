@@ -41,22 +41,17 @@ export default function App() {
   const [editFormData, setEditFormData] = useState<RestaurantUpdate>({});
 
   const updateToken = (newToken: string | null) => {
-    setToken(newToken);
-    if (newToken) {
-      localStorage.setItem("access_token", newToken);
-    } else {
-      localStorage.removeItem("access_token");
-      if (activeTab === 'deliveries' || activeTab === 'reports') {
-        setActiveTab('restaurants');
-      }
-    }
-    setAccount(null);
-    setIsAdmin(false);
-    setEditingId(null);
-    setEditFormData({});
-    setNewRestaurant({ name: "", cuisine: "", address: "" });
-    setSelectedRestaurantId(null);
-  };
+  setToken(newToken);
+  if (!newToken && (activeTab === 'deliveries' || activeTab === 'reports')) {
+    setActiveTab('restaurants');
+  }
+  setAccount(null);
+  setIsAdmin(false);
+  setEditingId(null);
+  setEditFormData({});
+  setNewRestaurant({ name: "", cuisine: "", address: "" });
+  setSelectedRestaurantId(null);
+};
 
   useEffect(() => {
     let isCurrent = true; 
