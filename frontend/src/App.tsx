@@ -19,7 +19,7 @@ export default function App() {
   const [refresh, setRefresh] = useState(0);
   const [isAdmin, setIsAdmin] = useState(false);
   
- type TabName = 'restaurants' | 'profile' | 'cart' | 'orders' | 'staff-orders' | 'deliveries' | 'reports';
+  type TabName = 'restaurants' | 'profile' | 'cart' | 'orders' | 'staff-orders' | 'deliveries' | 'reports';
   const [activeTab, setActiveTab] = useState<TabName>('restaurants');
   const [token, setToken] = useState<string | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
@@ -42,17 +42,17 @@ export default function App() {
   const [editFormData, setEditFormData] = useState<RestaurantUpdate>({});
 
   const updateToken = (newToken: string | null) => {
-  setToken(newToken);
-  if (!newToken && (activeTab === 'deliveries' || activeTab === 'reports')) {
-    setActiveTab('restaurants');
-  }
-  setAccount(null);
-  setIsAdmin(false);
-  setEditingId(null);
-  setEditFormData({});
-  setNewRestaurant({ name: "", cuisine: "", address: "" });
-  setSelectedRestaurantId(null);
-};
+    setToken(newToken);
+    if (!newToken && (activeTab === 'deliveries' || activeTab === 'reports' || activeTab === 'staff-orders')) {
+      setActiveTab('restaurants');
+    }
+    setAccount(null);
+    setIsAdmin(false);
+    setEditingId(null);
+    setEditFormData({});
+    setNewRestaurant({ name: "", cuisine: "", address: "" });
+    setSelectedRestaurantId(null);
+  };
 
   useEffect(() => {
     let isCurrent = true; 
@@ -98,24 +98,24 @@ export default function App() {
 
   const handleAddToCart = async (menuItemId: number, quantity: number) => {
     if (!token || account?.role !== 'customer') {
-        alert("You must sign in as a customer via the Captain's Log to order!");
-        return;
+      alert("You must sign in as a customer via the Captain's Log to order!");
+      return;
     }
     try {
-        await fetch('/customers/me/cart', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
-        const res = await fetch('/customers/me/cart/items', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ menu_item_id: menuItemId, quantity })
-        });
-        if (res.ok) {
-            alert("Booty added to your hold!");
-        } else {
-            const errData = await res.json();
-            alert(errData.detail || "Failed to add to hold.");
-        }
+      await fetch('/customers/me/cart', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch('/customers/me/cart/items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ menu_item_id: menuItemId, quantity })
+      });
+      if (res.ok) {
+        alert("Booty added to your hold!");
+      } else {
+        const errData = await res.json();
+        alert(errData.detail || "Failed to add to hold.");
+      }
     } catch (err) {
-        alert("Network error checking the hold.");
+      alert("Network error checking the hold.");
     }
   };
 
@@ -160,6 +160,9 @@ export default function App() {
               <button onClick={() => { setActiveTab('cart'); setSelectedRestaurantId(null); }} style={tabStyle('cart')}>🛒 Ship's Cargo</button>
               <button onClick={() => { setActiveTab('orders'); setSelectedRestaurantId(null); }} style={tabStyle('orders')}>📜 Log Book (Orders)</button>
             </>}
+            {token && isStaff && (
+              <button onClick={() => { setActiveTab('staff-orders'); setSelectedRestaurantId(null); }} style={tabStyle('staff-orders')}>🍳 Tavern Orders</button>
+            )}
             {token && (
               <button onClick={() => { setActiveTab('deliveries'); setSelectedRestaurantId(null); }} style={tabStyle('deliveries')}>🐌 Snail Delivery</button>
             )}
@@ -167,33 +170,32 @@ export default function App() {
               <button onClick={() => { setActiveTab('reports'); setSelectedRestaurantId(null); }} style={tabStyle('reports')}>📊 Fleet Reports</button>
             )}
             <button onClick={() => { setActiveTab('profile'); setSelectedRestaurantId(null); }} style={tabStyle('profile')}>⚓ Captain's Log (Auth)</button>
-            <button onClick={() => { setActiveTab('staff-orders'); setSelectedRestaurantId(null); }} style={tabStyle('staff-orders')}>🍳 Tavern Orders</button>
           </nav>
 
           {/* keep the profile request running when switching tabs */}
           <section hidden={activeTab !== 'profile'} style={{ backgroundColor: "rgba(255, 255, 255, 0.5)", padding: "1.5rem", borderRadius: "12px", border: "2px solid #a67b5b", marginBottom: "2.5rem" }}>
-             <h2 style={{ color: "#3e2723", borderBottom: "2px solid #a67b5b", paddingBottom: "0.75rem", marginTop: 0, textAlign: 'center' }}>⚓ Captain's Log (Profile)</h2>
-             <CustomerApp token={token} setToken={updateToken} setAccount={setAccount} />
+            <h2 style={{ color: "#3e2723", borderBottom: "2px solid #a67b5b", paddingBottom: "0.75rem", marginTop: 0, textAlign: 'center' }}>⚓ Captain's Log (Profile)</h2>
+            <CustomerApp token={token} setToken={updateToken} setAccount={setAccount} />
           </section>
+
           {activeTab === 'staff-orders' && token && isStaff && (
             <section style={{ marginBottom: "2.5rem" }}>
-            <StaffOrdersPanel
-              token={token}
-              restaurants={restaurants}
-              isAdmin={account?.role === 'admin'}
-              managedRestaurantIds={account?.managed_restaurant_ids ?? []}
-            /> 
+              <StaffOrdersPanel
+                token={token}
+                isAdmin={account?.role === 'admin'}
+              />
             </section>
-  )}
+          )}
+
           {activeTab === 'cart' && !isStaff && (
             <section style={{ marginBottom: "2.5rem" }}>
-               <CartApp 
-                  token={token} 
-                  onCheckoutSuccess={() => {
-                      alert('Order dispatched successfully! The snails are on their way.');
-                      setActiveTab('orders');
-                  }} 
-               />
+              <CartApp 
+                token={token} 
+                onCheckoutSuccess={() => {
+                  alert('Order dispatched successfully! The snails are on their way.');
+                  setActiveTab('orders');
+                }} 
+              />
             </section>
           )}
           

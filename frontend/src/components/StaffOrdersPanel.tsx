@@ -1,106 +1,118 @@
-// src/components/StaffOrdersPanel.tsx
+
 import { useEffect, useState } from "react";
-import { apiRequest } from "../api/client";
-import { Restaurant } from "../types/restaurant";
-import { Order } from "../OrdersApp";
+import {
+  cancelOrder,
+  fetchManagedOrders,
+  Order,
+  updateOrderStatus,
+} from "../api/orders";
 
 interface StaffOrdersPanelProps {
   token: string;
-  restaurants: Restaurant[];
   isAdmin: boolean;
-  managedRestaurantIds: number[];
 }
 
-const NEXT_STATUS_ACTION: Record<string, { next: string; label: string } | undefined> = {
+const NEXT_STATUS_ACTION: Record<
+  string,
+  { next: "preparing" | "ready"; label: string } | undefined
+> = {
   placed: { next: "preparing", label: "🍳 Start Preparing" },
   preparing: { next: "ready", label: "✅ Mark Ready" },
-  ready: { next: "out_for_delivery", label: "🐌 Send Out for Delivery" },
-  out_for_delivery: { next: "delivered", label: "🏁 Mark Delivered" },
 };
 
 export default function StaffOrdersPanel({
   token,
-  restaurants,
   isAdmin,
-  managedRestaurantIds,
 }: StaffOrdersPanelProps) {
-  const accessibleRestaurants = isAdmin
-    ? restaurants
-    : restaurants.filter((r) => managedRestaurantIds.includes(r.id));
-
-  const [selectedRestaurantId, setSelectedRestaurantId] = useState<number | null>(
-    accessibleRestaurants[0]?.id ?? null
-  );
   const [orders, setOrders] = useState<Order[]>([]);
+  const [restaurantFilter, setRestaurantFilter] = useState<string>("all");
   const [loading, setLoading] = useState(false);
-  const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
+  const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (
-      accessibleRestaurants.length > 0 &&
-      (selectedRestaurantId === null ||
-        !accessibleRestaurants.some((r) => r.id === selectedRestaurantId))
-    ) {
-      setSelectedRestaurantId(accessibleRestaurants[0].id);
-    }
-  }, [accessibleRestaurants, selectedRestaurantId]);
-
-  useEffect(() => {
-    if (!token.trim() || !selectedRestaurantId) {
+    if (!token.trim()) {
       setOrders([]);
       return;
     }
 
     let isCurrent = true;
 
-    const loadOrders = async () => {
+    const loadQueue = async () => {
       setLoading(true);
       setError(null);
       try {
-        const data = await apiRequest<Order[]>(
-          `/restaurants/${selectedRestaurantId}/orders`,
-          { method: "GET" },
-          token
-        );
+        const data = await fetchManagedOrders(token);
         if (isCurrent) setOrders(data);
       } catch (err) {
         if (isCurrent) {
-          setError(err instanceof Error ? err.message : "Failed to load tavern orders");
+          setError(
+            err instanceof Error ? err.message : "Failed to load order queue"
+          );
         }
       } finally {
         if (isCurrent) setLoading(false);
       }
     };
 
-    loadOrders();
+    loadQueue();
 
     return () => {
       isCurrent = false;
     };
-  }, [token, selectedRestaurantId, refresh]);
+  }, [token, refresh]);
 
-  const handleStatusChange = async (orderId: number, status: string) => {
-    if (!selectedRestaurantId) return;
-    setUpdatingOrderId(orderId);
+  const handleAdvanceStatus = async (
+    orderId: number,
+    nextStatus: "preparing" | "ready"
+  ) => {
+    setBusyOrderId(orderId);
     setError(null);
     try {
-      const updated = await apiRequest<Order>(
-        `/restaurants/${selectedRestaurantId}/orders/${orderId}/status`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ status }),
-        },
-        token
+      const updated = await updateOrderStatus(orderId, nextStatus, token);
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? updated : o))
       );
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update order status");
+      setError(
+        err instanceof Error ? err.message : "Failed to update order status"
+      );
     } finally {
-      setUpdatingOrderId(null);
+      setBusyOrderId(null);
     }
   };
+
+  const handleAdminCancel = async (orderId: number) => {
+    setBusyOrderId(orderId);
+    setError(null);
+    try {
+      const updated = await cancelOrder(orderId, token);
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? updated : o))
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to cancel order"
+      );
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const restaurantOptions = Array.from(
+    new Map(
+      orders.map((o) => [
+        o.restaurant_id,
+        o.restaurant_name || `Tavern #${o.restaurant_id}`,
+      ])
+    ).entries()
+  );
+
+  const visibleOrders =
+    restaurantFilter === "all"
+      ? orders
+      : orders.filter((o) => String(o.restaurant_id) === restaurantFilter);
 
   return (
     <div style={{ color: "#3e2723" }}>
@@ -116,13 +128,20 @@ export default function StaffOrdersPanel({
           gap: "1rem",
         }}
       >
-        <h2 style={{ margin: 0, color: "#8b0000" }}>🍳 Galley Order Board</h2>
+        <h2 style={{ margin: 0, color: "#8b0000" }}>🍳 Galley Order Queue</h2>
 
-        <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
-          {accessibleRestaurants.length > 0 && (
+        <div
+          style={{
+            display: "flex",
+            gap: "0.75rem",
+            alignItems: "center",
+            flexWrap: "wrap",
+          }}
+        >
+          {restaurantOptions.length > 1 && (
             <select
-              value={selectedRestaurantId ?? ""}
-              onChange={(e) => setSelectedRestaurantId(Number(e.target.value))}
+              value={restaurantFilter}
+              onChange={(e) => setRestaurantFilter(e.target.value)}
               style={{
                 padding: "0.6rem",
                 border: "2px solid #8b0000",
@@ -133,9 +152,10 @@ export default function StaffOrdersPanel({
                 fontFamily: "inherit",
               }}
             >
-              {accessibleRestaurants.map((r) => (
-                <option key={r.id} value={r.id}>
-                  #{r.id} — {r.name}
+              <option value="all">All Managed Taverns ({orders.length})</option>
+              {restaurantOptions.map(([id, name]) => (
+                <option key={id} value={String(id)}>
+                  #{id} — {name}
                 </option>
               ))}
             </select>
@@ -156,14 +176,10 @@ export default function StaffOrdersPanel({
               fontFamily: "inherit",
             }}
           >
-            🔄 Refresh Orders
+            🔄 Refresh Queue
           </button>
         </div>
       </div>
-
-      {accessibleRestaurants.length === 0 && (
-        <p style={{ fontStyle: "italic" }}>No taverns assigned to your account.</p>
-      )}
 
       {error && (
         <p
@@ -182,17 +198,18 @@ export default function StaffOrdersPanel({
 
       {loading && <p style={{ fontWeight: "bold" }}>⏳ Checking galley orders...</p>}
 
-      {!loading && accessibleRestaurants.length > 0 && orders.length === 0 && (
-        <p style={{ fontStyle: "italic" }}>No orders placed at this tavern yet.</p>
+      {!loading && visibleOrders.length === 0 && (
+        <p style={{ fontStyle: "italic" }}>No orders in the management queue.</p>
       )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-        {orders.map((order) => {
+        {visibleOrders.map((order) => {
           const itemsList = Array.isArray(order.items)
             ? order.items
             : Object.values(order.items);
-          const action = NEXT_STATUS_ACTION[order.status];
-          const canCancel = ["placed", "preparing", "ready"].includes(order.status);
+          const statusLower = order.status.toLowerCase();
+          const nextAction = NEXT_STATUS_ACTION[statusLower];
+          const canAdminCancel = isAdmin && statusLower === "placed";
 
           return (
             <div
@@ -221,19 +238,26 @@ export default function StaffOrdersPanel({
                   <strong style={{ fontSize: "1.15rem", color: "#8b0000" }}>
                     Order #{order.id}
                   </strong>
-                  {order.customer_name && (
-                    <span style={{ marginLeft: "0.5rem", fontWeight: 600 }}>
-                      — {order.customer_name}
+                  {order.restaurant_name && (
+                    <span style={{ marginLeft: "0.5rem", fontWeight: 700 }}>
+                      @ {order.restaurant_name}
                     </span>
                   )}
-                  <div style={{ fontSize: "0.85rem", color: "#555" }}>
-                    {new Date(order.created_at).toLocaleString()} • 📍 {order.delivery_address}
+                  {order.customer_name && (
+                    <span style={{ marginLeft: "0.5rem", color: "#555" }}>
+                      ({order.customer_name})
+                    </span>
+                  )}
+                  <div style={{ fontSize: "0.85rem", color: "#555", marginTop: "0.2rem" }}>
+                    {new Date(order.created_at).toLocaleString()} • 📍{" "}
+                    {order.delivery_address}
                   </div>
                 </div>
 
                 <span
                   style={{
-                    backgroundColor: order.status === "cancelled" ? "#c62828" : "#3e2723",
+                    backgroundColor:
+                      statusLower === "cancelled" ? "#c62828" : "#3e2723",
                     color: "#ffd700",
                     padding: "0.25rem 0.75rem",
                     borderRadius: "4px",
@@ -261,7 +285,9 @@ export default function StaffOrdersPanel({
                       <strong>{item.quantity}x</strong> {item.name}
                     </span>
                     <span>
-                      {item.line_total || (item.unit_price ?? item.price ?? 0) * item.quantity} Berries
+                      {item.line_total ||
+                        (item.unit_price ?? item.price ?? 0) * item.quantity}{" "}
+                      Berries
                     </span>
                   </li>
                 ))}
@@ -282,12 +308,14 @@ export default function StaffOrdersPanel({
                   Total: {order.total} Berries
                 </strong>
 
-                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                  {action && (
+                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+                  {nextAction && (
                     <button
                       type="button"
-                      disabled={updatingOrderId === order.id}
-                      onClick={() => handleStatusChange(order.id, action.next)}
+                      disabled={busyOrderId === order.id}
+                      onClick={() =>
+                        handleAdvanceStatus(order.id, nextAction.next)
+                      }
                       style={{
                         backgroundColor: "#2e7d32",
                         color: "#fff",
@@ -299,15 +327,15 @@ export default function StaffOrdersPanel({
                         fontFamily: "inherit",
                       }}
                     >
-                      {action.label}
+                      {nextAction.label}
                     </button>
                   )}
 
-                  {canCancel && (
+                  {canAdminCancel && (
                     <button
                       type="button"
-                      disabled={updatingOrderId === order.id}
-                      onClick={() => handleStatusChange(order.id, "cancelled")}
+                      disabled={busyOrderId === order.id}
+                      onClick={() => handleAdminCancel(order.id)}
                       style={{
                         backgroundColor: "#8b0000",
                         color: "#fff",
@@ -319,8 +347,16 @@ export default function StaffOrdersPanel({
                         fontFamily: "inherit",
                       }}
                     >
-                      ✖ Cancel Order
+                      {busyOrderId === order.id
+                        ? "Scuttling..."
+                        : "✖ Cancel Order"}
                     </button>
+                  )}
+
+                  {statusLower === "ready" && (
+                    <span style={{ fontSize: "0.9rem", fontStyle: "italic", color: "#00695c", fontWeight: 600 }}>
+                      Ready for Snail Delivery dispatch
+                    </span>
                   )}
                 </div>
               </div>
