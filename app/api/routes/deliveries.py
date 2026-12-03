@@ -193,8 +193,8 @@ def get_delivery(
     description=(
         "Dispatch an assigned delivery for a ready order or complete "
         "an out-for-delivery delivery and order. Both statuses are "
-        "updated atomically. Only administrators can update delivery "
-        "statuses."
+        "updated atomically. Only active administrators can update "
+        "delivery statuses."
     ),
     responses={
         401: {"description": "Authentication required or invalid"},
