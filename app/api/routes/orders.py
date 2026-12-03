@@ -1,8 +1,9 @@
 from typing import Annotated, Any
-from fastapi import APIRouter, Depends, HTTPException
-from app.api.dependencies import get_current_customer
+from fastapi import APIRouter, Depends, HTTPException, Path
+from app.api.dependencies import get_current_customer, get_current_manager
 from app.repositories.order_repo import OrderRepo
-from app.schemas.order import Order
+from app.schemas.order import Order, OrderStatusUpdate
+from app.services.order_lifecycle import InvalidOrderTransitionError
 from app.services.order_service import OrderNotFoundError, OrderService
 
 router = APIRouter()
@@ -56,3 +57,51 @@ def get_my_order(
         raise HTTPException(status_code=404, detail="Order not found") from error
     except (OSError, ValueError) as error:
         raise HTTPException(status_code=500, detail="Orders could not be loaded") from error
+
+MANAGER_ERRORS = {
+    401: {"description": "Authentication required or invalid"},
+    403: {"description": "Account is inactive or is not restaurant staff or an administrator"},
+}
+
+@router.get(
+    "/management/orders",
+    response_model=list[Order],
+    summary="View the order management queue",
+    description="Return the orders the signed-in account can manage, oldest first. "
+    "Admins see every order; restaurant staff see orders for their assigned "
+    "restaurants. Staff with no matching orders get an empty list.",
+    responses={**MANAGER_ERRORS, 500: {"description": "Orders could not be loaded"}},
+)
+def list_managed_orders(
+        account: Annotated[dict[str, Any], Depends(get_current_manager)],
+        service: Annotated[OrderService, Depends(get_order_service)]) -> list[dict[str, Any]]:
+    try:
+        return service.list_for_manager(account)
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=500, detail="Orders could not be loaded") from error
+
+@router.patch(
+    "/orders/{order_id}/status",
+    response_model=Order,
+    summary="Move an order to preparing or ready",
+    responses={
+        **MANAGER_ERRORS,
+        404: {"description": "Order not found (or belongs to a restaurant you don't manage)"},
+        409: {"description": "The order can't move to that status from its current status"},
+        422: {"description": "Invalid order ID or status (only preparing or ready)"},
+        500: {"description": "Order status could not be saved"},
+    },
+)
+def update_order_status(
+        order_id: Annotated[int, Path(gt=0)],
+        update: OrderStatusUpdate,
+        account: Annotated[dict[str, Any], Depends(get_current_manager)],
+        service: Annotated[OrderService, Depends(get_order_service)]) -> dict[str, Any]:
+    try:
+        return service.update_status_as_manager(account, order_id, update.status)
+    except OrderNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Order not found") from error
+    except InvalidOrderTransitionError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=500, detail="Order status could not be saved") from error

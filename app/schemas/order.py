@@ -55,3 +55,8 @@ class Order(BaseModel):
 class CheckoutRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_total: int = Field(strict=True, ge=0)
+
+class OrderStatusUpdate(BaseModel):
+    """Staff and admin request to move an order through preparation."""
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["preparing", "ready"]

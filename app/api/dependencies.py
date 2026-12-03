@@ -65,3 +65,13 @@ def get_restaurant_manager(
         raise HTTPException(status_code=403, detail=str(error)) from error
 
     return account
+
+def get_current_manager(
+        account: Annotated[dict[str, Any], Depends(get_current_account)]) -> dict[str, Any]:
+    try:
+        require_role(account, {"admin", "restaurant_user"})
+    except PermissionDeniedError as error:
+        raise HTTPException(
+            status_code=403, detail="Restaurant staff or administrator account required") from error
+
+    return account
