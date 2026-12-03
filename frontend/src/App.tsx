@@ -7,6 +7,7 @@ import MenuApp from "./MenuApp";
 import OrdersApp from "./OrdersApp";
 import DeliveriesPanel from "./components/DeliveriesPanel";
 import ReportsPanel from "./components/ReportsPanel";
+import StaffOrdersPanel from "./components/StaffOrdersPanel";
 
 export default function App() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
@@ -18,7 +19,7 @@ export default function App() {
   const [refresh, setRefresh] = useState(0);
   const [isAdmin, setIsAdmin] = useState(false);
   
-  type TabName = 'restaurants' | 'profile' | 'cart' | 'orders' | 'deliveries' | 'reports';
+ type TabName = 'restaurants' | 'profile' | 'cart' | 'orders' | 'staff-orders' | 'deliveries' | 'reports';
   const [activeTab, setActiveTab] = useState<TabName>('restaurants');
   const [token, setToken] = useState<string | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
@@ -166,6 +167,7 @@ export default function App() {
               <button onClick={() => { setActiveTab('reports'); setSelectedRestaurantId(null); }} style={tabStyle('reports')}>📊 Fleet Reports</button>
             )}
             <button onClick={() => { setActiveTab('profile'); setSelectedRestaurantId(null); }} style={tabStyle('profile')}>⚓ Captain's Log (Auth)</button>
+            <button onClick={() => { setActiveTab('staff-orders'); setSelectedRestaurantId(null); }} style={tabStyle('staff-orders')}>🍳 Tavern Orders</button>
           </nav>
 
           {/* keep the profile request running when switching tabs */}
@@ -173,7 +175,16 @@ export default function App() {
              <h2 style={{ color: "#3e2723", borderBottom: "2px solid #a67b5b", paddingBottom: "0.75rem", marginTop: 0, textAlign: 'center' }}>⚓ Captain's Log (Profile)</h2>
              <CustomerApp token={token} setToken={updateToken} setAccount={setAccount} />
           </section>
-
+          {activeTab === 'staff-orders' && token && isStaff && (
+            <section style={{ marginBottom: "2.5rem" }}>
+            <StaffOrdersPanel
+              token={token}
+              restaurants={restaurants}
+              isAdmin={account?.role === 'admin'}
+              managedRestaurantIds={account?.managed_restaurant_ids ?? []}
+            /> 
+            </section>
+  )}
           {activeTab === 'cart' && !isStaff && (
             <section style={{ marginBottom: "2.5rem" }}>
                <CartApp 
