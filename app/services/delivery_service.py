@@ -35,6 +35,10 @@ class DeliveryNotAssignedError(Exception):
     """Raised when a delivery is not assigned."""
 
 
+class DeliveryNotOutForDeliveryError(Exception):
+    """Raised when a delivery is not out for delivery."""
+
+
 class DeliveryService:
     """Handle delivery operations."""
 
@@ -107,6 +111,27 @@ class DeliveryService:
 
         return self.repository.update_status(
             delivery_id, "out_for_delivery", check
+        )
+
+    def complete(self, delivery_id: int) -> dict[str, Any]:
+        """Complete a delivery and its associated order."""
+
+        def check(
+                delivery: dict[str, Any],
+                order: dict[str, Any] | None
+        ) -> None:
+            if delivery["status"] != "out_for_delivery":
+                raise DeliveryNotOutForDeliveryError(
+                    "Delivery is not out for delivery"
+                )
+
+            if order is None:
+                raise OrderNotReadyError("Order is not out for delivery")
+
+            check_order_transition(order["status"], "delivered")
+
+        return self.repository.update_status(
+            delivery_id, "delivered", check
         )
 
     def get_for_order(

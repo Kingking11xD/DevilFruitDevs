@@ -89,6 +89,35 @@ def test_get_my_order(signed_in: TestClient) -> None:
     assert body["items"][0]["unit_price"] == 1250
 
 
+def test_get_my_delivered_order(
+        signed_in: TestClient,
+        tmp_path: Path
+) -> None:
+    """Test that a customer can still retrieve a delivered order."""
+    path = tmp_path / "shopping.json"
+    shopping = json.loads(path.read_text(encoding="utf-8"))
+
+    shopping["orders"][2]["status"] = "delivered"
+    path.write_text(json.dumps(shopping), encoding="utf-8")
+
+    before = path.read_bytes()
+
+    response = signed_in.get("/orders/3")
+
+    assert response.status_code == 200
+    assert response.json() == shopping["orders"][2]
+
+    listed = signed_in.get("/orders")
+
+    assert listed.status_code == 200
+    assert [order["id"] for order in listed.json()] == [1, 3]
+    assert [order["status"] for order in listed.json()] == [
+        "placed", "delivered"
+    ]
+
+    assert path.read_bytes() == before
+
+
 def test_get_my_order_not_found(signed_in: TestClient) -> None:
     """Test that a missing order returns 404."""
     response = signed_in.get("/orders/999")
