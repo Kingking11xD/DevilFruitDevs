@@ -12,6 +12,7 @@ from app.services.permissions import (
     require_owner,
     require_restaurant_access,
 )
+from app.services.order_lifecycle import check_order_transition
 
 
 class OrderNotReadyError(Exception):
@@ -28,6 +29,10 @@ class DriverInactiveError(Exception):
 
 class DeliveryNotPendingError(Exception):
     """Raised when a delivery is not pending."""
+
+
+class DeliveryNotAssignedError(Exception):
+    """Raised when a delivery is not assigned."""
 
 
 class DeliveryService:
@@ -82,6 +87,27 @@ class DeliveryService:
                 raise OrderNotReadyError("Order is not ready")
 
         return self.repository.assign_driver(delivery_id, driver_id, check)
+
+    def dispatch(self, delivery_id: int) -> dict[str, Any]:
+        """Dispatch an assigned delivery for a ready order."""
+
+        def check(
+                delivery: dict[str, Any],
+                order: dict[str, Any] | None
+        ) -> None:
+            if delivery["status"] != "assigned":
+                raise DeliveryNotAssignedError("Delivery is not assigned")
+
+            if order is None:
+                raise OrderNotReadyError("Order is not ready")
+
+            check_order_transition(
+                order["status"], "out_for_delivery"
+            )
+
+        return self.repository.update_status(
+            delivery_id, "out_for_delivery", check
+        )
 
     def get_for_order(
             self, account: dict[str, Any], order_id: int

@@ -398,3 +398,188 @@ def test_delivery_repo_failed_assignment_save(
     assert shopping_path.read_bytes() == before
     assert repo.get_by_id(delivery["id"]) == delivery
     assert list(shopping_path.parent.iterdir()) == [shopping_path]
+
+
+@pytest.fixture
+def dispatch_shopping_path(tmp_path: Path) -> Path:
+    """Create shopping data for delivery dispatch tests."""
+    path = tmp_path / "shopping.json"
+
+    order = {
+        "id": 1,
+        "customer_id": 1,
+        "customer_name": "Test Customer",
+        "restaurant_id": 1,
+        "restaurant_name": "Test Restaurant",
+        "source_cart_id": 1,
+        "status": "ready",
+        "created_at": "2026-12-02T12:00:00Z",
+        "delivery_address": "123 Test Street",
+        "items": [
+            {
+                "menu_item_id": 1,
+                "name": "Burger",
+                "unit_price": 1000,
+                "quantity": 2,
+                "line_total": 2000,
+            }
+        ],
+        "subtotal": 2000,
+        "total": 2000,
+    }
+
+    shopping = {
+        "carts": [{"id": 1}],
+        "orders": [
+            order,
+            {**order, "id": 2, "source_cart_id": 2},
+        ],
+        "deliveries": [
+            {
+                "id": 1,
+                "order_id": 1,
+                "driver_id": 2,
+                "status": "assigned",
+            },
+            {
+                "id": 2,
+                "order_id": 2,
+                "driver_id": None,
+                "status": "pending",
+            },
+        ],
+    }
+
+    path.write_text(json.dumps(shopping), encoding="utf-8")
+    return path
+
+
+def test_delivery_repo_update_status(
+        dispatch_shopping_path: Path
+) -> None:
+    """Test that both statuses change and other data is preserved."""
+    repo = DeliveryRepo(dispatch_shopping_path)
+    before = json.loads(
+        dispatch_shopping_path.read_text(encoding="utf-8")
+    )
+
+    def check(delivery, order) -> None:
+        assert delivery == before["deliveries"][0]
+        assert order == before["orders"][0]
+
+    updated = repo.update_status(1, "out_for_delivery", check)
+
+    before["deliveries"][0]["status"] = "out_for_delivery"
+    before["orders"][0]["status"] = "out_for_delivery"
+
+    after = json.loads(
+        dispatch_shopping_path.read_text(encoding="utf-8")
+    )
+
+    assert updated == before["deliveries"][0]
+    assert after == before
+
+
+def test_delivery_repo_update_missing_delivery(
+        dispatch_shopping_path: Path
+) -> None:
+    """Test that updating a missing delivery leaves data unchanged."""
+    repo = DeliveryRepo(dispatch_shopping_path)
+    before = dispatch_shopping_path.read_bytes()
+
+    with pytest.raises(DeliveryNotFoundError):
+        repo.update_status(
+            99, "out_for_delivery", lambda delivery, order: None
+        )
+
+    assert dispatch_shopping_path.read_bytes() == before
+
+
+def test_delivery_repo_failed_status_check(
+        dispatch_shopping_path: Path
+) -> None:
+    """Test that failed status validation leaves data unchanged."""
+    repo = DeliveryRepo(dispatch_shopping_path)
+    before = dispatch_shopping_path.read_bytes()
+
+    def check(delivery, order) -> None:
+        raise ValueError("Status update rejected")
+
+    with pytest.raises(ValueError, match="Status update rejected"):
+        repo.update_status(1, "out_for_delivery", check)
+
+    assert dispatch_shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("collection, field, value", [
+    ("deliveries", "id", True),
+    ("deliveries", "id", 1.0),
+    ("deliveries", "order_id", True),
+    ("deliveries", "driver_id", None),
+    ("deliveries", "status", "invalid"),
+    ("orders", "id", True),
+    ("orders", "id", 1.0),
+    ("orders", "status", "invalid"),
+    ("orders", "subtotal", 999),
+])
+def test_delivery_repo_update_invalid_record(
+        dispatch_shopping_path: Path, collection, field, value
+) -> None:
+    """Test that malformed saved records cannot be updated."""
+    shopping = json.loads(
+        dispatch_shopping_path.read_text(encoding="utf-8")
+    )
+    shopping[collection][0][field] = value
+    dispatch_shopping_path.write_text(
+        json.dumps(shopping), encoding="utf-8"
+    )
+
+    repo = DeliveryRepo(dispatch_shopping_path)
+    before = dispatch_shopping_path.read_bytes()
+
+    with pytest.raises(ValueError):
+        repo.update_status(
+            1, "out_for_delivery", lambda delivery, order: None
+        )
+
+    assert dispatch_shopping_path.read_bytes() == before
+
+
+def test_delivery_repo_invalid_new_status(
+        dispatch_shopping_path: Path
+) -> None:
+    """Test that an invalid new status leaves data unchanged."""
+    repo = DeliveryRepo(dispatch_shopping_path)
+    before = dispatch_shopping_path.read_bytes()
+
+    with pytest.raises(ValidationError):
+        repo.update_status(
+            1, "invalid", lambda delivery, order: None
+        )
+
+    assert dispatch_shopping_path.read_bytes() == before
+
+
+def test_delivery_repo_failed_status_save(
+        dispatch_shopping_path: Path,
+        monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test that a failed save leaves both statuses unchanged."""
+    repo = DeliveryRepo(dispatch_shopping_path)
+    before = dispatch_shopping_path.read_bytes()
+
+    def fail_replace(source, destination) -> None:
+        raise OSError("Simulated save failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json_store.os, "replace", fail_replace)
+
+        with pytest.raises(OSError):
+            repo.update_status(
+                1, "out_for_delivery", lambda delivery, order: None
+            )
+
+    assert dispatch_shopping_path.read_bytes() == before
+    assert list(dispatch_shopping_path.parent.iterdir()) == [
+        dispatch_shopping_path
+    ]

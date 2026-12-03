@@ -10,9 +10,14 @@ from app.repositories.delivery_repo import (
 )
 from app.repositories.driver_repo import DriverRepo
 from app.schemas.driver import Driver
-from app.schemas.delivery import Delivery, DriverAssignment
+from app.schemas.delivery import (
+    Delivery,
+    DeliveryStatusUpdate,
+    DriverAssignment,
+)
 from app.services.delivery_service import (
     DeliveryService,
+    DeliveryNotAssignedError,
     DeliveryNotPendingError,
     DriverInactiveError,
     DriverNotFoundError,
@@ -20,6 +25,7 @@ from app.services.delivery_service import (
 )
 from app.services.order_service import OrderNotFoundError
 from app.services.driver_service import DriverService
+from app.services.order_lifecycle import InvalidOrderTransitionError
 
 
 router = APIRouter()
@@ -176,3 +182,46 @@ def get_delivery(
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise HTTPException(
             status_code=500, detail="Delivery could not be loaded") from error
+
+
+@router.patch(
+    "/deliveries/{delivery_id}/status",
+    response_model=Delivery,
+    status_code=200,
+    summary="Dispatch a delivery",
+    description="Dispatch an assigned delivery for a ready order. "
+    "Both the delivery and order statuses become out_for_delivery "
+    "in a single atomic update. "
+    "Only active administrators can dispatch deliveries.",
+    responses={
+        401: {"description": "Authentication required or invalid"},
+        403: {"description": "Administrator account required or account inactive"},
+        404: {"description": "Delivery not found"},
+        409: {"description": "Delivery or order is not eligible for dispatch"},
+        422: {"description": "Invalid delivery ID or request body"},
+        500: {"description": "Delivery status could not be saved"},
+    },
+)
+def update_delivery_status(
+        delivery_id: Annotated[int, Path(gt=0)],
+        update: DeliveryStatusUpdate,
+        account: Annotated[dict[str, Any], Depends(get_current_admin)],
+        service: Annotated[DeliveryService, Depends(get_delivery_service)],
+) -> dict[str, Any]:
+    """Dispatch an eligible delivery."""
+    try:
+        return service.dispatch(delivery_id)
+    except DeliveryNotFoundError as error:
+        raise HTTPException(
+            status_code=404, detail=str(error)) from error
+    except (
+        DeliveryNotAssignedError,
+        OrderNotReadyError,
+        InvalidOrderTransitionError,
+    ) as error:
+        raise HTTPException(
+            status_code=409, detail=str(error)) from error
+    except (OSError, ValueError) as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Delivery status could not be saved") from error

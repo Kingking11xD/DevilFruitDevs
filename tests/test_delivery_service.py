@@ -1,6 +1,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -14,11 +15,13 @@ from app.repositories.delivery_repo import (
 )
 from app.services.delivery_service import (
     DeliveryService,
+    DeliveryNotAssignedError,
     DeliveryNotPendingError,
     DriverInactiveError,
     DriverNotFoundError,
     OrderNotReadyError,
 )
+from app.services.order_lifecycle import InvalidOrderTransitionError
 from app.services.order_service import OrderNotFoundError
 
 
@@ -449,3 +452,197 @@ def test_get_delivery_invalid_record(
         service.get_for_order(account, 1)
 
     assert shopping_path.read_bytes() == before
+
+
+@pytest.fixture
+def assigned_delivery(
+        service: DeliveryService, shopping_path: Path
+) -> dict:
+    """Create an assigned delivery with a complete ready order."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    shopping["orders"][0].update({
+        "customer_id": 10,
+        "customer_name": "Test Customer",
+        "restaurant_id": 20,
+        "restaurant_name": "Test Restaurant",
+        "source_cart_id": 1,
+        "created_at": "2026-12-02T12:00:00Z",
+        "delivery_address": "123 Test Street",
+        "items": [
+            {
+                "menu_item_id": 1,
+                "name": "Burger",
+                "unit_price": 1000,
+                "quantity": 2,
+                "line_total": 2000,
+            }
+        ],
+        "subtotal": 2000,
+        "total": 2000,
+    })
+
+    shopping_path.write_text(
+        json.dumps(shopping), encoding="utf-8"
+    )
+
+    delivery = service.create_for_order(1)
+    return service.assign_driver(delivery["id"], 1)
+
+
+def test_dispatch_success(
+        service: DeliveryService,
+        shopping_path: Path,
+        driver_path: Path,
+        assigned_delivery: dict
+) -> None:
+    """Test that dispatch updates both statuses without changing drivers."""
+    drivers_before = driver_path.read_bytes()
+
+    updated = service.dispatch(assigned_delivery["id"])
+
+    assert updated == {
+        **assigned_delivery,
+        "status": "out_for_delivery",
+    }
+
+    saved = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    assert saved["deliveries"] == [updated]
+    assert saved["orders"][0]["status"] == "out_for_delivery"
+    assert driver_path.read_bytes() == drivers_before
+
+
+def test_dispatch_missing_delivery(
+        service: DeliveryService, shopping_path: Path
+) -> None:
+    """Test that a missing delivery cannot be dispatched."""
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(DeliveryNotFoundError):
+        service.dispatch(99)
+
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "status", ["pending", "out_for_delivery", "delivered"]
+)
+def test_dispatch_ineligible_delivery(
+        service: DeliveryService,
+        shopping_path: Path,
+        assigned_delivery: dict,
+        status: str
+) -> None:
+    """Test that only assigned deliveries can be dispatched."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["deliveries"][0]["status"] = status
+
+    if status == "pending":
+        shopping["deliveries"][0]["driver_id"] = None
+
+    shopping_path.write_text(
+        json.dumps(shopping), encoding="utf-8"
+    )
+
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(DeliveryNotAssignedError):
+        service.dispatch(assigned_delivery["id"])
+
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["placed", "preparing", "out_for_delivery", "delivered", "cancelled"],
+)
+def test_dispatch_ineligible_order(
+        service: DeliveryService,
+        shopping_path: Path,
+        assigned_delivery: dict,
+        status: str
+) -> None:
+    """Test that dispatch requires a ready order."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["orders"][0]["status"] = status
+
+    shopping_path.write_text(
+        json.dumps(shopping), encoding="utf-8"
+    )
+
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(InvalidOrderTransitionError):
+        service.dispatch(assigned_delivery["id"])
+
+    assert shopping_path.read_bytes() == before
+
+
+def test_dispatch_missing_order(
+        service: DeliveryService,
+        shopping_path: Path,
+        assigned_delivery: dict
+) -> None:
+    """Test that a delivery without an order cannot be dispatched."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["orders"] = []
+
+    shopping_path.write_text(
+        json.dumps(shopping), encoding="utf-8"
+    )
+
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(OrderNotReadyError):
+        service.dispatch(assigned_delivery["id"])
+
+    assert shopping_path.read_bytes() == before
+
+
+def test_dispatch_does_not_require_driver_file(
+        service: DeliveryService,
+        driver_path: Path,
+        assigned_delivery: dict
+) -> None:
+    """Test that dispatch does not access driver storage."""
+    driver_path.unlink()
+
+    updated = service.dispatch(assigned_delivery["id"])
+
+    assert updated["status"] == "out_for_delivery"
+    assert updated["driver_id"] == assigned_delivery["driver_id"]
+    assert not driver_path.exists()
+
+
+def test_concurrent_dispatch(
+        service: DeliveryService,
+        shopping_path: Path,
+        assigned_delivery: dict
+) -> None:
+    """Test that concurrent requests cannot dispatch twice."""
+    barrier = Barrier(2)
+
+    def dispatch() -> bool:
+        barrier.wait(timeout=5)
+
+        try:
+            service.dispatch(assigned_delivery["id"])
+            return True
+        except DeliveryNotAssignedError:
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(dispatch)
+        second = executor.submit(dispatch)
+
+        results = [first.result(), second.result()]
+
+    assert results.count(True) == 1
+    assert results.count(False) == 1
+
+    saved = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    assert saved["deliveries"][0]["status"] == "out_for_delivery"
+    assert saved["orders"][0]["status"] == "out_for_delivery"
+    assert saved["deliveries"][0]["driver_id"] == 1
