@@ -151,7 +151,7 @@ def test_delivery_status_update_valid():
     {},
     {"status": "pending"},
     {"status": "assigned"},
-    {"status": "delivered"},
+    {"status": "cancelled"},
     {"status": "invalid"},
     {"status": None},
     {"status": 1},
@@ -162,3 +162,9 @@ def test_delivery_status_update_invalid(data):
     """Reject invalid delivery status update requests."""
     with pytest.raises(ValidationError):
         DeliveryStatusUpdate(**data)
+
+
+def test_delivery_status_update_delivered():
+    """Test that delivered is a valid status update."""
+    update = DeliveryStatusUpdate(status="delivered")
+    assert update.status == "delivered"

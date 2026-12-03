@@ -92,3 +92,64 @@ def test_storage_errors_return_500_without_replacing_data(
         assert response.status_code == 500, url
         assert response.json() == {"detail": "Reports could not be loaded"}
     assert (path.read_bytes() if path.exists() else None) == before
+
+
+def test_completed_delivery_appears_in_reports(
+        client, files
+) -> None:
+    """Test that completing a delivery updates admin reports."""
+    shopping = json.loads(
+        files["shopping"].read_text(encoding="utf-8")
+    )
+
+    shopping["orders"][0]["status"] = "out_for_delivery"
+    shopping["deliveries"] = [{
+        "id": 1,
+        "order_id": 1,
+        "driver_id": 1,
+        "status": "out_for_delivery"
+    }]
+
+    files["shopping"].write_text(
+        json.dumps(shopping), encoding="utf-8"
+    )
+
+    response = client.get("/reports/revenue")
+    assert response.status_code == 200
+    assert response.json() == []
+
+    response = client.get("/reports/top-items")
+    assert response.status_code == 200
+    assert response.json() == []
+
+    response = client.patch(
+        "/deliveries/1/status",
+        json={"status": "delivered"}
+    )
+    assert response.status_code == 200
+
+    expected = [
+        [{
+            "restaurant_id": 1,
+            "restaurant_name": "Saved restaurant",
+            "revenue": 2500
+        }],
+        [{
+            "menu_item_id": 3,
+            "name": "Saved burger",
+            "quantity": 2
+        }],
+        {
+            "placed": 0,
+            "preparing": 0,
+            "ready": 0,
+            "out_for_delivery": 0,
+            "delivered": 1,
+            "cancelled": 0
+        }
+    ]
+
+    for url, result in zip(REPORT_URLS, expected):
+        response = client.get(url)
+        assert response.status_code == 200
+        assert response.json() == result

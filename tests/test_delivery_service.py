@@ -16,6 +16,7 @@ from app.repositories.delivery_repo import (
 from app.services.delivery_service import (
     DeliveryService,
     DeliveryNotAssignedError,
+    DeliveryNotOutForDeliveryError,
     DeliveryNotPendingError,
     DriverInactiveError,
     DriverNotFoundError,
@@ -646,3 +647,156 @@ def test_concurrent_dispatch(
     assert saved["deliveries"][0]["status"] == "out_for_delivery"
     assert saved["orders"][0]["status"] == "out_for_delivery"
     assert saved["deliveries"][0]["driver_id"] == 1
+
+
+@pytest.fixture
+def dispatched_delivery(
+        service: DeliveryService,
+        assigned_delivery: dict
+) -> dict:
+    """Create an out-for-delivery delivery and order."""
+    return service.dispatch(assigned_delivery["id"])
+
+
+def test_complete_success(
+        service: DeliveryService,
+        shopping_path: Path,
+        driver_path: Path,
+        dispatched_delivery: dict
+) -> None:
+    """Test that completion updates both statuses and preserves other data."""
+    drivers_before = driver_path.read_bytes()
+    before = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    updated = service.complete(dispatched_delivery["id"])
+
+    before["deliveries"][0]["status"] = "delivered"
+    before["orders"][0]["status"] = "delivered"
+
+    saved = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    assert updated == before["deliveries"][0]
+    assert saved == before
+    assert driver_path.read_bytes() == drivers_before
+
+
+def test_complete_missing_delivery(
+        service: DeliveryService,
+        shopping_path: Path
+) -> None:
+    """Test that completing a missing delivery is rejected."""
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(DeliveryNotFoundError):
+        service.complete(99)
+
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("status", ["pending", "assigned", "delivered"])
+def test_complete_ineligible_delivery(
+        service: DeliveryService,
+        shopping_path: Path,
+        dispatched_delivery: dict,
+        status: str
+) -> None:
+    """Test that only out-for-delivery deliveries can be completed."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["deliveries"][0]["status"] = status
+
+    if status == "pending":
+        shopping["deliveries"][0]["driver_id"] = None
+
+    shopping_path.write_text(json.dumps(shopping), encoding="utf-8")
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(DeliveryNotOutForDeliveryError):
+        service.complete(dispatched_delivery["id"])
+
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "status", ["placed", "preparing", "ready", "delivered", "cancelled"]
+)
+def test_complete_ineligible_order(
+        service: DeliveryService,
+        shopping_path: Path,
+        dispatched_delivery: dict,
+        status: str
+) -> None:
+    """Test that only out-for-delivery orders can be completed."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["orders"][0]["status"] = status
+
+    shopping_path.write_text(json.dumps(shopping), encoding="utf-8")
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(InvalidOrderTransitionError):
+        service.complete(dispatched_delivery["id"])
+
+    assert shopping_path.read_bytes() == before
+
+
+def test_complete_missing_order(
+        service: DeliveryService,
+        shopping_path: Path,
+        dispatched_delivery: dict
+) -> None:
+    """Test that completion requires an associated order."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["orders"] = []
+
+    shopping_path.write_text(json.dumps(shopping), encoding="utf-8")
+    before = shopping_path.read_bytes()
+
+    with pytest.raises(OrderNotReadyError):
+        service.complete(dispatched_delivery["id"])
+
+    assert shopping_path.read_bytes() == before
+
+
+def test_complete_does_not_require_driver_file(
+        service: DeliveryService,
+        driver_path: Path,
+        dispatched_delivery: dict
+) -> None:
+    """Test that completion does not require driver storage."""
+    driver_path.unlink()
+
+    updated = service.complete(dispatched_delivery["id"])
+
+    assert updated["status"] == "delivered"
+    assert updated["driver_id"] == dispatched_delivery["driver_id"]
+    assert not driver_path.exists()
+
+
+def test_concurrent_completion(
+        service: DeliveryService,
+        shopping_path: Path,
+        dispatched_delivery: dict
+) -> None:
+    """Test that concurrent requests cannot complete twice."""
+    barrier = Barrier(2)
+
+    def complete() -> bool:
+        barrier.wait(timeout=5)
+        try:
+            service.complete(dispatched_delivery["id"])
+            return True
+        except DeliveryNotOutForDeliveryError:
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(complete)
+        second = executor.submit(complete)
+        results = [first.result(), second.result()]
+
+    assert results.count(True) == 1
+    assert results.count(False) == 1
+
+    saved = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    assert saved["deliveries"][0]["status"] == "delivered"
+    assert saved["orders"][0]["status"] == "delivered"
+    assert saved["deliveries"][0]["driver_id"] == dispatched_delivery["driver_id"]

@@ -454,11 +454,19 @@ def dispatch_shopping_path(tmp_path: Path) -> Path:
     return path
 
 
+@pytest.mark.parametrize("new_status", ["out_for_delivery", "delivered"])
 def test_delivery_repo_update_status(
-        dispatch_shopping_path: Path
+        dispatch_shopping_path: Path,
+        new_status: str
 ) -> None:
     """Test that both statuses change and other data is preserved."""
     repo = DeliveryRepo(dispatch_shopping_path)
+
+    if new_status == "delivered":
+        repo.update_status(
+            1, "out_for_delivery", lambda delivery, order: None
+        )
+
     before = json.loads(
         dispatch_shopping_path.read_text(encoding="utf-8")
     )
@@ -467,10 +475,10 @@ def test_delivery_repo_update_status(
         assert delivery == before["deliveries"][0]
         assert order == before["orders"][0]
 
-    updated = repo.update_status(1, "out_for_delivery", check)
+    updated = repo.update_status(1, new_status, check)
 
-    before["deliveries"][0]["status"] = "out_for_delivery"
-    before["orders"][0]["status"] = "out_for_delivery"
+    before["deliveries"][0]["status"] = new_status
+    before["orders"][0]["status"] = new_status
 
     after = json.loads(
         dispatch_shopping_path.read_text(encoding="utf-8")
@@ -560,12 +568,20 @@ def test_delivery_repo_invalid_new_status(
     assert dispatch_shopping_path.read_bytes() == before
 
 
+@pytest.mark.parametrize("new_status", ["out_for_delivery", "delivered"])
 def test_delivery_repo_failed_status_save(
         dispatch_shopping_path: Path,
-        monkeypatch: pytest.MonkeyPatch
+        monkeypatch: pytest.MonkeyPatch,
+        new_status: str
 ) -> None:
     """Test that a failed save leaves both statuses unchanged."""
     repo = DeliveryRepo(dispatch_shopping_path)
+
+    if new_status == "delivered":
+        repo.update_status(
+            1, "out_for_delivery", lambda delivery, order: None
+        )
+
     before = dispatch_shopping_path.read_bytes()
 
     def fail_replace(source, destination) -> None:
@@ -576,7 +592,7 @@ def test_delivery_repo_failed_status_save(
 
         with pytest.raises(OSError):
             repo.update_status(
-                1, "out_for_delivery", lambda delivery, order: None
+                1, new_status, lambda delivery, order: None
             )
 
     assert dispatch_shopping_path.read_bytes() == before

@@ -18,6 +18,7 @@ from app.schemas.delivery import (
 from app.services.delivery_service import (
     DeliveryService,
     DeliveryNotAssignedError,
+    DeliveryNotOutForDeliveryError,
     DeliveryNotPendingError,
     DriverInactiveError,
     DriverNotFoundError,
@@ -188,16 +189,18 @@ def get_delivery(
     "/deliveries/{delivery_id}/status",
     response_model=Delivery,
     status_code=200,
-    summary="Dispatch a delivery",
-    description="Dispatch an assigned delivery for a ready order. "
-    "Both the delivery and order statuses become out_for_delivery "
-    "in a single atomic update. "
-    "Only active administrators can dispatch deliveries.",
+    summary="Dispatch or complete a delivery",
+    description=(
+        "Dispatch an assigned delivery for a ready order or complete "
+        "an out-for-delivery delivery and order. Both statuses are "
+        "updated atomically. Only active administrators can update "
+        "delivery statuses."
+    ),
     responses={
         401: {"description": "Authentication required or invalid"},
         403: {"description": "Administrator account required or account inactive"},
         404: {"description": "Delivery not found"},
-        409: {"description": "Delivery or order is not eligible for dispatch"},
+        409: {"description": "Delivery or order is not eligible for the status update"},
         422: {"description": "Invalid delivery ID or request body"},
         500: {"description": "Delivery status could not be saved"},
     },
@@ -208,19 +211,22 @@ def update_delivery_status(
         account: Annotated[dict[str, Any], Depends(get_current_admin)],
         service: Annotated[DeliveryService, Depends(get_delivery_service)],
 ) -> dict[str, Any]:
-    """Dispatch an eligible delivery."""
+    """Dispatch or complete an eligible delivery."""
     try:
-        return service.dispatch(delivery_id)
+        if update.status == "out_for_delivery":
+            return service.dispatch(delivery_id)
+
+        return service.complete(delivery_id)
     except DeliveryNotFoundError as error:
         raise HTTPException(
             status_code=404, detail=str(error)) from error
     except (
         DeliveryNotAssignedError,
+        DeliveryNotOutForDeliveryError,
         OrderNotReadyError,
         InvalidOrderTransitionError,
     ) as error:
-        raise HTTPException(
-            status_code=409, detail=str(error)) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except (OSError, ValueError) as error:
         raise HTTPException(
             status_code=500,
