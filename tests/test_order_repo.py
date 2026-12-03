@@ -2,8 +2,8 @@ import json
 import os
 from pathlib import Path
 import pytest
-from pydantic import ValidationError
 from app.repositories.order_repo import OrderRepo
+from app.services.order_lifecycle import InvalidOrderTransitionError
 
 def make_order(order_id: int, customer_id: int, source_cart_id: int, created_at: str = "2026-11-15T18:00:00Z",) -> dict:
     """Return a valid order record for tests."""
@@ -146,8 +146,10 @@ def test_update_status_m2_file(tmp_path: Path) -> None:
     "order_id, status, check, error",
     [
         (99, "preparing", None, LookupError),       # missing order
-        (1, "shipped", None, ValidationError),      # unknown status
-        (1, None, None, ValidationError),           # wrong type
+        (1, "delivered", None, InvalidOrderTransitionError),    # skipped steps, no check passed
+        (1, "placed", None, InvalidOrderTransitionError),       # repeated status
+        (1, "shipped", None, InvalidOrderTransitionError),      # unknown status
+        (1, None, None, InvalidOrderTransitionError),           # wrong type
         (1, "preparing", reject, PermissionError),  # check blocks the change
     ],
 )

@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from typing import Any
 from app.repositories.order_repo import OrderRepo
-from app.services.order_lifecycle import InvalidOrderTransitionError, check_order_transition
+from app.services.order_lifecycle import InvalidOrderTransitionError
 from app.services.permissions import (
     PermissionDeniedError, require_restaurant_access, require_role)
 
@@ -49,7 +49,7 @@ class OrderService:
                 raise OrderNotFoundError(order_id)
             if check_access is not None:
                 check_access(order)
-            check_order_transition(order["status"], new_status)
+                #the transition between statuses is checked in repo
 
         return self.repository.update_status(order_id, new_status, check_order=check)
 
