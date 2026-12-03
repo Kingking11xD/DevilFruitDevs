@@ -4,6 +4,7 @@ from typing import Any
 
 from app. repositories.json_store import data_path, read_shopping, update_shopping
 from app. schemas. delivery import Delivery
+from app.schemas.order import Order
 
 
 class DeliveryExistsError(Exception):
@@ -110,3 +111,53 @@ class DeliveryRepo:
             raise DeliveryNotFoundError("Delivery not found")
 
         return update_shopping(self.file_path, assign)
+
+
+    def update_status(
+            self, delivery_id: int, new_status: str,
+            check: Callable[[dict[str, Any], dict[str, Any] | None], None]
+    ) -> dict[str, Any]:
+        """Update the delivery and order statuses atomically."""
+
+        def change(shopping: dict[str, Any]) -> dict[str, Any]:
+            for delivery in shopping["deliveries"]:
+                if delivery.get("id") != delivery_id:
+                    continue
+
+                Delivery.model_validate(delivery)
+
+                order = next(
+                    (order for order in shopping["orders"]
+                        if order.get("id") == delivery["order_id"]),
+                    None,
+                )
+
+                if order is not None:
+                    if type(order.get("id")) is not int or order["id"] <= 0:
+                        raise ValueError("Invalid saved order ID")
+
+                    Order.model_validate(order)
+
+                check(delivery, order)
+
+                if order is None:
+                    raise ValueError("Associated order not found")
+
+                Delivery.model_validate({
+                    **delivery,
+                    "status": new_status,
+                })
+
+                Order.model_validate({
+                    **order,
+                    "status": new_status,
+                })
+
+                delivery["status"] = new_status
+                order["status"] = new_status
+
+                return dict(delivery)
+
+            raise DeliveryNotFoundError("Delivery not found")
+
+        return update_shopping(self.file_path, change)
