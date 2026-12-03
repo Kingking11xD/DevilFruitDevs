@@ -112,7 +112,6 @@ class DeliveryRepo:
 
         return update_shopping(self.file_path, assign)
 
-
     def update_status(
             self, delivery_id: int, new_status: str,
             check: Callable[[dict[str, Any], dict[str, Any] | None], None]
