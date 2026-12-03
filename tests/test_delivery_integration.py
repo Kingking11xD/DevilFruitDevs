@@ -323,3 +323,147 @@ def test_checkout_to_delivered_workflow(
     assert saved["orders"] == [completed_order]
     assert saved["deliveries"] == [completed_delivery]
     assert saved["carts"][0]["status"] == "closed"
+
+
+def test_invalid_steps_do_not_change_data(
+        client: TestClient, tmp_path: Path
+) -> None:
+    """Reject invalid transitions without changing saved data."""
+    customer = customer_headers(client)
+    staff = staff_headers(
+        "restaurant_user", [1], "staff@example.com"
+    )
+    admin = staff_headers(
+        "admin", [], "admin@example.com"
+    )
+
+    order = place_order(client, customer)
+    order_id = order["id"]
+    order_url = f"/orders/{order_id}"
+    delivery_url = f"{order_url}/delivery"
+    shopping_path = tmp_path / "shopping.json"
+
+    # Cannot create a delivery for a placed order
+    before = shopping_path.read_bytes()
+
+    response = client.post(delivery_url, headers=admin)
+    assert response.status_code == 409
+    assert shopping_path.read_bytes() == before
+
+    # Cannot skip order preparation
+    response = client.patch(
+        f"{order_url}/status",
+        headers=staff,
+        json={"status": "ready"}
+    )
+    assert response.status_code == 409
+    assert shopping_path.read_bytes() == before
+
+    prepare_order(client, staff, order_id)
+
+    response = client.post(delivery_url, headers=admin)
+    assert response.status_code == 201
+    delivery_id = response.json()["id"]
+    status_url = f"/deliveries/{delivery_id}/status"
+    driver_url = f"/deliveries/{delivery_id}/driver"
+
+    before = shopping_path.read_bytes()
+
+    # Cannot create a duplicate delivery
+    response = client.post(delivery_url, headers=admin)
+    assert response.status_code == 409
+    assert shopping_path.read_bytes() == before
+
+    # Cannot dispatch a pending delivery
+    response = client.patch(
+        status_url,
+        headers=admin,
+        json={"status": "out_for_delivery"}
+    )
+    assert response.status_code == 409
+    assert shopping_path.read_bytes() == before
+
+    # Cannot assign an inactive driver
+    response = client.patch(
+        driver_url,
+        headers=admin,
+        json={"driver_id": 2}
+    )
+    assert response.status_code == 409
+    assert shopping_path.read_bytes() == before
+
+    assert_states(client, customer, order_id, "ready", "pending")
+
+    # Assign an active driver
+    response = client.patch(
+        driver_url,
+        headers=admin,
+        json={"driver_id": 1}
+    )
+    assert response.status_code == 200
+
+    before = shopping_path.read_bytes()
+
+    # Cannot complete a delivery before dispatch
+    response = client.patch(
+        status_url,
+        headers=admin,
+        json={"status": "delivered"}
+    )
+    assert response.status_code == 409
+    assert shopping_path.read_bytes() == before
+
+    assert_states(client, customer, order_id, "ready", "assigned")
+
+    # Dispatch the delivery
+    response = client.patch(
+        status_url,
+        headers=admin,
+        json={"status": "out_for_delivery"}
+    )
+    assert response.status_code == 200
+
+    before = shopping_path.read_bytes()
+
+    # Cannot move the order backwards
+    response = client.patch(
+        f"{order_url}/status",
+        headers=staff,
+        json={"status": "ready"}
+    )
+    assert response.status_code == 409
+    assert shopping_path.read_bytes() == before
+
+    # Cannot cancel an order after dispatch
+    response = client.post(
+        f"{order_url}/cancel",
+        headers=customer
+    )
+    assert response.status_code == 409
+    assert shopping_path.read_bytes() == before
+
+    assert_states(
+        client, customer, order_id,
+        "out_for_delivery", "out_for_delivery"
+    )
+
+    # Complete the delivery
+    response = client.patch(
+        status_url,
+        headers=admin,
+        json={"status": "delivered"}
+    )
+    assert response.status_code == 200
+
+    before = shopping_path.read_bytes()
+
+    # Cannot complete the same delivery twice
+    response = client.patch(
+        status_url,
+        headers=admin,
+        json={"status": "delivered"}
+    )
+    assert response.status_code == 409
+    assert shopping_path.read_bytes() == before
+
+    assert_states(client, customer, order_id, "delivered", "delivered")
