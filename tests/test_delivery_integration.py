@@ -2,13 +2,16 @@
 
 import json
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api import dependencies
 from app.api.routes import carts, menu
+from app.repositories import json_store
 from app.services import token_service
 from main import app
 
@@ -467,3 +470,172 @@ def test_invalid_steps_do_not_change_data(
     assert shopping_path.read_bytes() == before
 
     assert_states(client, customer, order_id, "delivered", "delivered")
+
+
+def test_concurrent_delivery_creation(
+        client: TestClient, tmp_path: Path
+) -> None:
+    """Concurrent requests create only one delivery for an order."""
+    customer = customer_headers(client)
+    staff = staff_headers(
+        "restaurant_user", [1], "staff@example.com"
+    )
+    admin = staff_headers(
+        "admin", [], "admin@example.com"
+    )
+
+    order = place_order(client, customer)
+    order_id = order["id"]
+    prepare_order(client, staff, order_id)
+
+    delivery_url = f"/orders/{order_id}/delivery"
+    barrier = Barrier(2)
+
+    def create_delivery():
+        with TestClient(app) as thread_client:
+            barrier.wait(timeout=10)
+            return thread_client.post(delivery_url, headers=admin)
+
+    # Send two concurrent delivery creation requests
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(create_delivery)
+            for _ in range(2)
+        ]
+        responses = [future.result() for future in futures]
+
+    assert sorted(
+        response.status_code for response in responses
+    ) == [201, 409]
+
+    successful = next(
+        response for response in responses
+        if response.status_code == 201
+    )
+    rejected = next(
+        response for response in responses
+        if response.status_code == 409
+    )
+
+    assert rejected.json()["detail"] == (
+        "Delivery already exists for this order"
+    )
+
+    delivery = successful.json()
+    assert delivery["order_id"] == order_id
+    assert delivery["status"] == "pending"
+    assert delivery["driver_id"] is None
+
+    # Only one delivery is persisted
+    saved = json.loads(
+        (tmp_path / "shopping.json").read_text(encoding="utf-8")
+    )
+    assert saved["deliveries"] == [delivery]
+    assert saved["orders"] == [{**order, "status": "ready"}]
+
+    # Both records remain consistent and accessible
+    assert_states(client, customer, order_id, "ready", "pending")
+
+    response = client.get(delivery_url, headers=customer)
+    assert response.status_code == 200
+    assert response.json() == delivery
+
+
+def test_failed_completion_save_keeps_records_consistent(
+        client: TestClient,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed completion save preserves both records and allows a retry."""
+    customer = customer_headers(client)
+    staff = staff_headers(
+        "restaurant_user", [1], "staff@example.com"
+    )
+    admin = staff_headers(
+        "admin", [], "admin@example.com"
+    )
+
+    order = place_order(client, customer)
+    order_id = order["id"]
+    prepare_order(client, staff, order_id)
+
+    # Create and assign a delivery
+    response = client.post(
+        f"/orders/{order_id}/delivery", headers=admin
+    )
+    assert response.status_code == 201
+    delivery_id = response.json()["id"]
+
+    response = client.patch(
+        f"/deliveries/{delivery_id}/driver",
+        headers=admin,
+        json={"driver_id": 1}
+    )
+    assert response.status_code == 200
+
+    # Dispatch the delivery
+    status_url = f"/deliveries/{delivery_id}/status"
+
+    response = client.patch(
+        status_url,
+        headers=admin,
+        json={"status": "out_for_delivery"}
+    )
+    assert response.status_code == 200
+
+    dispatched_delivery = response.json()
+
+    assert_states(
+        client, customer, order_id,
+        "out_for_delivery", "out_for_delivery"
+    )
+
+    shopping_path = tmp_path / "shopping.json"
+    before = shopping_path.read_bytes()
+
+    # Simulate a failed atomic save
+    def fail_replace(source, destination) -> None:
+        raise OSError("Simulated save failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json_store.os, "replace", fail_replace)
+
+        response = client.patch(
+            status_url,
+            headers=admin,
+            json={"status": "delivered"}
+        )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "Delivery status could not be saved"
+    )
+
+    # Both persisted records remain unchanged
+    assert shopping_path.read_bytes() == before
+    assert not list(tmp_path.glob(".shopping.json.*.tmp"))
+
+    assert_states(
+        client, customer, order_id,
+        "out_for_delivery", "out_for_delivery"
+    )
+
+    # Retry after persistence is restored
+    response = client.patch(
+        status_url,
+        headers=admin,
+        json={"status": "delivered"}
+    )
+    assert response.status_code == 200
+
+    completed_delivery = {
+        **dispatched_delivery, "status": "delivered"
+    }
+    assert response.json() == completed_delivery
+
+    assert_states(client, customer, order_id, "delivered", "delivered")
+
+    saved = json.loads(shopping_path.read_text(encoding="utf-8"))
+    assert saved["orders"] == [{**order, "status": "delivered"}]
+    assert saved["deliveries"] == [completed_delivery]
+    assert saved["carts"] == json.loads(before)["carts"]
