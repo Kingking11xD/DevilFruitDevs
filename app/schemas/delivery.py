@@ -43,4 +43,4 @@ class DeliveryStatusUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["out_for_delivery"]
+    status: Literal["out_for_delivery", "delivered"]
