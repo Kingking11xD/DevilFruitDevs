@@ -73,3 +73,13 @@ class OrderService:
                 raise OrderNotFoundError(order_id)
 
         return self.change_status(order_id, new_status, check_access=check_access)
+
+    def cancel(self, account: dict[str, Any], order_id: int) -> dict[str, Any]:
+        """Cancel a placed order for customer or admin."""
+        require_role(account, {"customer", "admin"})
+
+        def check_access(order: dict[str, Any]) -> None:
+            if account["role"] == "customer" and order["customer_id"] != account["id"]:
+                raise OrderNotFoundError(order_id)
+
+        return self.change_status(order_id, "cancelled", check_access=check_access)
