@@ -58,10 +58,13 @@ API documentation: `http://127.0.0.1:8000/docs`
 | POST | `/carts/{cart_id}/checkout` | Place an order using the displayed total as `expected_total` |
 | GET | `/orders` | View your order history |
 | GET | `/orders/{order_id}` | View one of your saved orders |
+| GET | `/management/orders` | View the orders you manage as restaurant staff or an admin |
+| PATCH | `/orders/{order_id}/status` | Move an order to preparing or ready as assigned staff or an admin |
 | POST | `/orders/{order_id}/delivery` | Create a pending delivery for a ready order as an admin |
 | GET | `/orders/{order_id}/delivery` | View delivery information as the owning customer, assigned restaurant staff or an admin |
 | GET | `/drivers` | View all seeded drivers and their active status as an admin |
 | PATCH | `/deliveries/{delivery_id}/driver` | Assign an active driver to a pending delivery as an admin |
+| PATCH | `/deliveries/{delivery_id}/status` | Dispatch an assigned delivery for a ready order as an admin |
 | GET | `/reports/revenue` | View revenue by restaurant as an admin |
 | GET | `/reports/top-items` | View most-ordered items from delivered orders as an admin |
 | GET | `/reports/order-counts` | View counts for all order statuses as an admin |
@@ -84,11 +87,17 @@ Cart, checkout and order history endpoints require an active customer and only a
 
 Checkout rechecks current prices and availability. A changed total returns 409 so the customer can review it; retrying a completed checkout returns the existing order with 200 instead of creating a duplicate.
 
+Order management requires an active admin or restaurant staff account. `GET /management/orders` returns every order for admins and only orders for assigned restaurants for staff, oldest first. `PATCH /orders/{order_id}/status` takes `{"status": "preparing"}` or `{"status": "ready"}` and moves an order one step: placed to preparing, then preparing to ready. Skipped, repeated or backward steps, and changes to dispatched, delivered or cancelled orders, return 409 and leave the order unchanged. Another restaurant's order returns 404, the same as a missing order. Only the status changes; saved items, prices, names and address stay as they were at checkout. Customers get 403.
+
+Order statuses follow `placed -> preparing -> ready -> out_for_delivery -> delivered`. Only a placed order can be cancelled. Delivered and cancelled orders are final. The rules are in `app/services/order_lifecycle.py`; any code that changes an order's status should use `check_order_transition` inside the same locked write.
+
 Delivery creation requires an active admin and an order with ready status. A new delivery starts as pending with no assigned driver, and the order remains ready. Missing orders return 404. Orders that are not ready or already have a delivery return 409.
 
 Driver listing requires an active admin and returns all seeded drivers with their ID, name and active status. Only active drivers are eligible for assignment. An empty driver dataset returns an empty list. Driver listing does not modify saved data. Storage failures return 500.
 
 Driver assignment requires an active admin and a request body containing a positive integer `driver_id`. The driver must be active, the delivery must be pending, and the associated order must be ready. A successful assignment returns 200, changes the delivery status to assigned and leaves the order ready. Missing deliveries or drivers return 404. Ineligible assignments return 409. Invalid request data returns 422 and storage failures return 500. Failed assignments leave saved data unchanged.
+
+Delivery dispatch requires an active admin and a request body containing `{"status": "out_for_delivery"}`. The delivery must be assigned with a driver, and the associated order must be ready. A successful dispatch returns 200 and changes both the delivery and order statuses to out_for_delivery in a single atomic write. The assigned driver and other saved data remain unchanged. Missing deliveries return 404. Ineligible deliveries or orders return 409. Invalid request data returns 422, and storage failures or malformed saved records return 500. Failed dispatches leave both records unchanged.
 
 Delivery retrieval is available to the owning customer, assigned restaurant staff and active admins. A successful request returns 200 with the delivery ID, order ID, driver ID (null if unassigned) and delivery status. Delivery information remains available after completion. Missing or invalid authentication returns 401, and inactive accounts return 403. Missing or inaccessible orders and missing deliveries return 404. Invalid order IDs return 422, and storage failures return 500. Retrieving delivery information does not modify saved data.
 
