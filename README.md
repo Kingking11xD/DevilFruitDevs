@@ -118,7 +118,7 @@ On the first run, choose a 12-128 character password and enter it twice. Passwor
 
 Later runs keep existing data and passwords. Press Ctrl+C to stop. For custom account options, run `python setup_demo_account.py --help`. Public registration still creates customers only.
 
-You can also sign in through the frontend's Captain's Log. Admins and staff can enable Fleet Admiral Mode under Find Grub; available controls follow their role and restaurant assignments. See the [frontend guide](frontend/README.md) for the customer and management flows. Refreshing the frontend requires signing in again.
+You can also sign in through the frontend's Captain's Log. Signed-in users can look up order deliveries under Snail Delivery, while admins can also create pending deliveries for ready orders, assign active drivers, and view revenue, top items, and order status counts under Fleet Reports. Admins and staff can enable Fleet Admiral Mode under Find Grub; available controls follow their role and restaurant assignments. See the [frontend guide](frontend/README.md) for the customer and management flows. Refreshing the frontend requires signing in again.
 
 For permissions routes can use `Depends(get_current_admin)` or `Depends(get_restaurant_manager)` from `app/api/dependencies.py`. Services can use `require_owner(account, customer_id)` from `app/services/permissions.py`. Map ownership failures to 404. Invalid tokens return 401 and blocked access returns 403.
 
@@ -170,10 +170,18 @@ root/
 │   ├── public/
 │   ├── src/
 │   │   ├── api/
+│   │   │   ├── client.ts
+│   │   │   ├── deliveries.ts
+│   │   │   ├── reports.ts
 │   │   │   └── restaurants.ts
 │   │   ├── assets/
 │   │   │   └── react.svg
+│   │   ├── components/
+│   │   │   ├── DeliveriesPanel.tsx
+│   │   │   └── ReportsPanel.tsx
 │   │   ├── types/
+│   │   │   ├── delivery.ts
+│   │   │   ├── report.ts
 │   │   │   └── restaurant.ts
 │   │   ├── App.css
 │   │   ├── App.tsx
