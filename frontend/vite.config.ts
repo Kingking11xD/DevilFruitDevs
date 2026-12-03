@@ -26,7 +26,23 @@ export default defineConfig({
       '/carts': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
-      }
+      },  
+      "/drivers": {
+        target: "http://127.0.0.1:8000",
+        changeOrigin: true,
+      },
+        "/deliveries": {
+          target: "http://127.0.0.1:8000",
+          changeOrigin: true,
+      },
+        "/reports": {
+          target: "http://127.0.0.1:8000",
+          changeOrigin: true,
+},
+
+
+      
+      
     }
   }
 })

@@ -5,6 +5,8 @@ import CustomerApp, { Account } from "./CustomerApp";
 import CartApp from "./CartApp";
 import MenuApp from "./MenuApp";
 import OrdersApp from "./OrdersApp";
+import DeliveriesPanel from "./components/DeliveriesPanel";
+import ReportsPanel from "./components/ReportsPanel";
 
 export default function App() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
@@ -16,7 +18,7 @@ export default function App() {
   const [refresh, setRefresh] = useState(0);
   const [isAdmin, setIsAdmin] = useState(false);
   
-  type TabName = 'restaurants' | 'profile' | 'cart' | 'orders';
+  type TabName = 'restaurants' | 'profile' | 'cart' | 'orders' | 'deliveries' | 'reports';
   const [activeTab, setActiveTab] = useState<TabName>('restaurants');
   const [token, setToken] = useState<string | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
@@ -39,14 +41,17 @@ export default function App() {
   const [editFormData, setEditFormData] = useState<RestaurantUpdate>({});
 
   const updateToken = (newToken: string | null) => {
-    setToken(newToken);
-    setAccount(null);
-    setIsAdmin(false);
-    setEditingId(null);
-    setEditFormData({});
-    setNewRestaurant({ name: "", cuisine: "", address: "" });
-    setSelectedRestaurantId(null);
-  };
+  setToken(newToken);
+  if (!newToken && (activeTab === 'deliveries' || activeTab === 'reports')) {
+    setActiveTab('restaurants');
+  }
+  setAccount(null);
+  setIsAdmin(false);
+  setEditingId(null);
+  setEditFormData({});
+  setNewRestaurant({ name: "", cuisine: "", address: "" });
+  setSelectedRestaurantId(null);
+};
 
   useEffect(() => {
     let isCurrent = true; 
@@ -151,9 +156,15 @@ export default function App() {
           <nav style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '2.5rem', borderBottom: '2px solid #a67b5b', paddingBottom: '1.5rem' }}>
             <button onClick={() => { setActiveTab('restaurants'); setSelectedRestaurantId(null); }} style={tabStyle('restaurants')}>🍖 Find Grub</button>
             {!isStaff && <>
-            <button onClick={() => { setActiveTab('cart'); setSelectedRestaurantId(null); }} style={tabStyle('cart')}>🛒 Ship's Cargo</button>
-            <button onClick={() => { setActiveTab('orders'); setSelectedRestaurantId(null); }} style={tabStyle('orders')}>📜 Log Book (Orders)</button>
+              <button onClick={() => { setActiveTab('cart'); setSelectedRestaurantId(null); }} style={tabStyle('cart')}>🛒 Ship's Cargo</button>
+              <button onClick={() => { setActiveTab('orders'); setSelectedRestaurantId(null); }} style={tabStyle('orders')}>📜 Log Book (Orders)</button>
             </>}
+            {token && (
+              <button onClick={() => { setActiveTab('deliveries'); setSelectedRestaurantId(null); }} style={tabStyle('deliveries')}>🐌 Snail Delivery</button>
+            )}
+            {token && account?.role === 'admin' && (
+              <button onClick={() => { setActiveTab('reports'); setSelectedRestaurantId(null); }} style={tabStyle('reports')}>📊 Fleet Reports</button>
+            )}
             <button onClick={() => { setActiveTab('profile'); setSelectedRestaurantId(null); }} style={tabStyle('profile')}>⚓ Captain's Log (Auth)</button>
           </nav>
 
@@ -177,6 +188,18 @@ export default function App() {
           
           {activeTab === 'orders' && !isStaff && (
             <section style={{ marginBottom: "2.5rem" }}><OrdersApp token={token} /></section>
+          )}
+
+          {activeTab === 'deliveries' && token && (
+            <section style={{ marginBottom: "2.5rem" }}>
+              <DeliveriesPanel token={token} isAdmin={account?.role === 'admin'} />
+            </section>
+          )}
+
+          {activeTab === 'reports' && token && account?.role === 'admin' && (
+            <section style={{ marginBottom: "2.5rem" }}>
+              <ReportsPanel token={token} />
+            </section>
           )}
 
           {activeTab === 'restaurants' && selectedRestaurantId && (
