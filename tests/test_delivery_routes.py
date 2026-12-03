@@ -861,3 +861,390 @@ def test_get_delivery_unauthorized_without_delivery(
     assert response.status_code == 404
     assert response.json()["detail"] == "Order not found"
     assert shopping_path.read_bytes() == before
+
+
+@pytest.fixture
+def assigned_delivery(
+        signed_in: TestClient, shopping_path: Path
+) -> dict:
+    """Create an assigned delivery with a complete ready order."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    shopping["orders"][0].update({
+        "customer_name": "Test Customer",
+        "restaurant_name": "Test Restaurant",
+        "source_cart_id": 1,
+        "created_at": "2026-12-02T12:00:00Z",
+        "delivery_address": "123 Test Street",
+        "items": [
+            {
+                "menu_item_id": 1,
+                "name": "Burger",
+                "unit_price": 1000,
+                "quantity": 2,
+                "line_total": 2000,
+            }
+        ],
+        "subtotal": 2000,
+        "total": 2000,
+    })
+
+    shopping_path.write_text(
+        json.dumps(shopping), encoding="utf-8"
+    )
+
+    created = signed_in.post("/orders/1/delivery")
+    assert created.status_code == 201
+
+    assigned = signed_in.patch(
+        "/deliveries/1/driver", json={"driver_id": 1}
+    )
+    assert assigned.status_code == 200
+
+    return assigned.json()
+
+
+def test_dispatch_delivery(
+        signed_in: TestClient,
+        shopping_path: Path,
+        driver_path: Path,
+        assigned_delivery: dict
+) -> None:
+    """Test that dispatch updates both statuses and allows retrieval."""
+    drivers_before = driver_path.read_bytes()
+
+    response = signed_in.patch(
+        "/deliveries/1/status",
+        json={"status": "out_for_delivery"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        **assigned_delivery,
+        "status": "out_for_delivery",
+    }
+
+    saved = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    assert saved["deliveries"] == [response.json()]
+    assert saved["orders"][0]["status"] == "out_for_delivery"
+    assert driver_path.read_bytes() == drivers_before
+
+    before = shopping_path.read_bytes()
+
+    retrieved = signed_in.get("/orders/1/delivery")
+
+    assert retrieved.status_code == 200
+    assert retrieved.json() == response.json()
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"Authorization": "Bearer invalid-token"}],
+)
+def test_dispatch_requires_authentication(
+        app: FastAPI,
+        shopping_path: Path,
+        assigned_delivery: dict,
+        headers: dict
+) -> None:
+    """Test that dispatch requires valid authentication."""
+    app.dependency_overrides.pop(get_current_account)
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).patch(
+        "/deliveries/1/status",
+        json={"status": "out_for_delivery"},
+        headers=headers,
+    )
+
+    assert response.status_code == 401
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("role", ["customer", "restaurant_user"])
+def test_dispatch_rejects_non_admin(
+        app: FastAPI,
+        shopping_path: Path,
+        assigned_delivery: dict,
+        role: str
+) -> None:
+    """Test that only administrators can dispatch deliveries."""
+    app.dependency_overrides[get_current_account] = (
+        lambda: {**ADMIN, "role": role}
+    )
+
+    before = shopping_path.read_bytes()
+
+    response = TestClient(app).patch(
+        "/deliveries/1/status",
+        json={"status": "out_for_delivery"},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Administrator account required"
+    assert shopping_path.read_bytes() == before
+
+
+def test_dispatch_missing_delivery(
+        signed_in: TestClient, shopping_path: Path
+) -> None:
+    """Test that dispatching a missing delivery returns 404."""
+    before = shopping_path.read_bytes()
+
+    response = signed_in.patch(
+        "/deliveries/99/status",
+        json={"status": "out_for_delivery"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Delivery not found"
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "status", ["pending", "out_for_delivery", "delivered"]
+)
+def test_dispatch_ineligible_delivery(
+        signed_in: TestClient,
+        shopping_path: Path,
+        assigned_delivery: dict,
+        status: str
+) -> None:
+    """Test that ineligible delivery statuses return 409."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping["deliveries"][0]["status"] = status
+
+    if status == "pending":
+        shopping["deliveries"][0]["driver_id"] = None
+
+    shopping_path.write_text(
+        json.dumps(shopping), encoding="utf-8"
+    )
+
+    before = shopping_path.read_bytes()
+
+    response = signed_in.patch(
+        "/deliveries/1/status",
+        json={"status": "out_for_delivery"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Delivery is not assigned"
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("status", ["preparing", None])
+def test_dispatch_ineligible_order(
+        signed_in: TestClient,
+        shopping_path: Path,
+        assigned_delivery: dict,
+        status: str | None
+) -> None:
+    """Test that dispatch requires an existing ready order."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+
+    if status is None:
+        shopping["orders"] = []
+    else:
+        shopping["orders"][0]["status"] = status
+
+    shopping_path.write_text(
+        json.dumps(shopping), encoding="utf-8"
+    )
+
+    before = shopping_path.read_bytes()
+
+    response = signed_in.patch(
+        "/deliveries/1/status",
+        json={"status": "out_for_delivery"},
+    )
+
+    assert response.status_code == 409
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("data", [
+    {},
+    {"status": "delivered"},
+    {"status": None},
+    {"status": True},
+    {"status": "out_for_delivery", "driver_id": 1},
+])
+def test_dispatch_invalid_body(
+        signed_in: TestClient,
+        shopping_path: Path,
+        assigned_delivery: dict,
+        data: dict
+) -> None:
+    """Test that invalid dispatch requests return 422."""
+    before = shopping_path.read_bytes()
+
+    response = signed_in.patch(
+        "/deliveries/1/status", json=data
+    )
+
+    assert response.status_code == 422
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("delivery_id", ["0", "abc"])
+def test_dispatch_invalid_delivery_id(
+        signed_in: TestClient,
+        shopping_path: Path,
+        delivery_id: str
+) -> None:
+    """Test that invalid delivery IDs return 422."""
+    before = shopping_path.read_bytes()
+
+    response = signed_in.patch(
+        f"/deliveries/{delivery_id}/status",
+        json={"status": "out_for_delivery"},
+    )
+
+    assert response.status_code == 422
+    assert shopping_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("malformed", [True, False])
+def test_dispatch_storage_error(
+        signed_in: TestClient,
+        shopping_path: Path,
+        malformed: bool
+) -> None:
+    """Test that storage read failures return 500."""
+    if malformed:
+        shopping_path.write_text("[]", encoding="utf-8")
+    else:
+        shopping_path.unlink()
+
+    response = signed_in.patch(
+        "/deliveries/1/status",
+        json={"status": "out_for_delivery"},
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "Delivery status could not be saved"
+    )
+
+    if malformed:
+        assert shopping_path.read_text(encoding="utf-8") == "[]"
+    else:
+        assert not shopping_path.exists()
+
+
+@pytest.mark.parametrize("collection, field, value", [
+    ("deliveries", "driver_id", None),
+    ("orders", "id", True),
+    ("orders", "subtotal", 999),
+])
+def test_dispatch_invalid_saved_record(
+        signed_in: TestClient,
+        shopping_path: Path,
+        assigned_delivery: dict,
+        collection: str,
+        field: str,
+        value
+) -> None:
+    """Test that malformed saved records return 500."""
+    shopping = json.loads(shopping_path.read_text(encoding="utf-8"))
+    shopping[collection][0][field] = value
+
+    shopping_path.write_text(
+        json.dumps(shopping), encoding="utf-8"
+    )
+
+    before = shopping_path.read_bytes()
+
+    response = signed_in.patch(
+        "/deliveries/1/status",
+        json={"status": "out_for_delivery"},
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "Delivery status could not be saved"
+    )
+    assert shopping_path.read_bytes() == before
+
+
+def test_dispatch_failed_save(
+        signed_in: TestClient,
+        shopping_path: Path,
+        assigned_delivery: dict,
+        monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test that failed dispatch saves leave both statuses unchanged."""
+    before = shopping_path.read_bytes()
+
+    def fail_replace(source, destination) -> None:
+        raise OSError("Simulated save failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json_store.os, "replace", fail_replace)
+
+        response = signed_in.patch(
+            "/deliveries/1/status",
+            json={"status": "out_for_delivery"},
+        )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "Delivery status could not be saved"
+    )
+    assert shopping_path.read_bytes() == before
+    assert not list(shopping_path.parent.glob(".shopping.json.*.tmp"))
+
+
+def test_dispatch_rejects_inactive_admin(
+        app: FastAPI,
+        shopping_path: Path,
+        assigned_delivery: dict,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test that an old admin token cannot dispatch after deactivation."""
+    accounts_path = tmp_path / "accounts.json"
+    accounts_path.write_text("[]", encoding="utf-8")
+
+    monkeypatch.setattr(
+        dependencies.repository, "file_path", accounts_path
+    )
+    monkeypatch.setattr(token_service, "sessions", {})
+
+    account = dependencies.repository.create_staff(
+        "Test Admin",
+        "admin@example.com",
+        "unused-hash",
+        "admin",
+        [],
+    )
+
+    app.dependency_overrides.pop(get_current_account)
+
+    token = token_service.create_access_token(account["id"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client = TestClient(app)
+    before = shopping_path.read_bytes()
+
+    response = client.get("/orders/1/delivery", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json() == assigned_delivery
+    assert shopping_path.read_bytes() == before
+
+    deactivated = dependencies.account_service.deactivate(account["id"])
+    assert deactivated["active"] is False
+
+    response = client.patch(
+        "/deliveries/1/status",
+        json={"status": "out_for_delivery"},
+        headers=headers,
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Account is inactive"
+    assert shopping_path.read_bytes() == before
