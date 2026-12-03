@@ -2,6 +2,15 @@ from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+OrderStatus = Literal[
+    "placed",
+    "preparing",
+    "ready",
+    "out_for_delivery",
+    "delivered",
+    "cancelled",
+]
+
 class OrderItem(BaseModel):
     """features of one menu item at checkout"""
     menu_item_id: int = Field(gt=0)
@@ -26,7 +35,7 @@ class Order(BaseModel):
     restaurant_id: int = Field(gt=0)
     restaurant_name: str = Field(min_length=1)
     source_cart_id: int = Field(gt=0)
-    status: Literal["placed"]
+    status: OrderStatus
     created_at: datetime
 
     # DONE: match the delivery address type keenan uses in accounts

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 from app.repositories.order_repo import OrderRepo
 
@@ -25,3 +26,17 @@ class OrderService:
         if order is None or order["customer_id"] != customer_id:
             raise OrderNotFoundError(order_id)
         return order
+
+    def change_status(
+            self, order_id: int, new_status: str,
+            check_access: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
+        """Move an order to a new status if the lifecycle allows it."""
+        def check(order: dict[str, Any] | None) -> None:
+            if order is None:
+                raise OrderNotFoundError(order_id)
+            if check_access is not None:
+                check_access(order)
+                #teh rtansition between statuses is checked in repo
+
+        return self.repository.update_status(order_id, new_status, check_order=check)
