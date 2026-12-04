@@ -1,17 +1,27 @@
-
+// src/OrdersApp.tsx
 import { useState, useEffect } from "react";
 import {
   cancelOrder,
   fetchMyOrders,
   Order,
   OrderItem,
+  OrderStatus,
 } from "./api/orders";
 
-export type { Order, OrderItem };
+export type { Order, OrderItem, OrderStatus };
 
 interface OrdersAppProps {
   token: string | null;
 }
+
+const STATUS_DISPLAY: Record<OrderStatus, { label: string; color: string }> = {
+  placed: { label: "Order Placed", color: "#f57c00" },
+  preparing: { label: "Cooking in Galley", color: "#1976d2" },
+  ready: { label: "Ready at Port", color: "#00897b" },
+  out_for_delivery: { label: "Snail on Route", color: "#9c27b0" },
+  delivered: { label: "Booty Delivered", color: "#2e7d32" },
+  cancelled: { label: "Scuttled", color: "#c62828" },
+};
 
 export default function OrdersApp({ token }: OrdersAppProps) {
   const [orders, setOrders] = useState<Order[]>([]);
@@ -19,26 +29,7 @@ export default function OrdersApp({ token }: OrdersAppProps) {
   const [cancellingId, setCancellingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const getStatusDisplay = (status: string) => {
-    switch (status.toLowerCase()) {
-      case "placed":
-        return { label: "Order Placed", color: "#f57c00" };
-      case "preparing":
-        return { label: "Cooking in Galley", color: "#1976d2" };
-      case "ready":
-        return { label: "Ready at Port", color: "#00897b" };
-      case "out_for_delivery":
-      case "delivering":
-        return { label: "Snail on Route", color: "#9c27b0" };
-      case "delivered":
-      case "completed":
-        return { label: "Booty Delivered", color: "#2e7d32" };
-      case "cancelled":
-        return { label: "Scuttled", color: "#c62828" };
-      default:
-        return { label: status, color: "#555" };
-    }
-  };
+  const isCancelling = cancellingId !== null;
 
   useEffect(() => {
     if (!token) {
@@ -73,7 +64,7 @@ export default function OrdersApp({ token }: OrdersAppProps) {
   }, [token]);
 
   const handleCancelOrder = async (orderId: number) => {
-    if (!token) return;
+    if (!token || isCancelling) return;
     setCancellingId(orderId);
     setError(null);
     try {
@@ -145,11 +136,8 @@ export default function OrdersApp({ token }: OrdersAppProps) {
       {!loading && orders.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: "2rem" }}>
           {orders.map((order) => {
-            const statusInfo = getStatusDisplay(order.status);
-            const itemsList = Array.isArray(order.items)
-              ? order.items
-              : Object.values(order.items);
-            const canCancel = order.status.toLowerCase() === "placed";
+            const statusInfo = STATUS_DISPLAY[order.status];
+            const canCancel = order.status === "placed";
 
             return (
               <div
@@ -183,8 +171,7 @@ export default function OrdersApp({ token }: OrdersAppProps) {
                         textTransform: "uppercase",
                       }}
                     >
-                      Log #{order.id}
-                      {order.restaurant_name ? ` — ${order.restaurant_name}` : ""}
+                      Log #{order.id} — {order.restaurant_name}
                     </h3>
                     <div
                       style={{
@@ -224,14 +211,15 @@ export default function OrdersApp({ token }: OrdersAppProps) {
                       <button
                         type="button"
                         onClick={() => handleCancelOrder(order.id)}
-                        disabled={cancellingId === order.id}
+                        disabled={isCancelling}
                         style={{
                           backgroundColor: "#8b0000",
                           color: "#fff",
                           border: "2px solid #3e2723",
                           borderRadius: "6px",
                           padding: "0.4rem 0.85rem",
-                          cursor: "pointer",
+                          cursor: isCancelling ? "not-allowed" : "pointer",
+                          opacity: isCancelling ? 0.65 : 1,
                           fontWeight: "bold",
                           fontFamily: "inherit",
                         }}
@@ -247,7 +235,7 @@ export default function OrdersApp({ token }: OrdersAppProps) {
                 {/* Items */}
                 <div style={{ padding: "1.5rem" }}>
                   <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-                    {itemsList.map((item) => (
+                    {order.items.map((item) => (
                       <li
                         key={item.menu_item_id}
                         style={{
@@ -270,9 +258,7 @@ export default function OrdersApp({ token }: OrdersAppProps) {
                           <span style={{ color: "#8b0000" }}>{item.name}</span>
                         </div>
                         <div style={{ color: "#555" }}>
-                          {item.line_total ||
-                            (item.unit_price ?? item.price ?? 0) * item.quantity}{" "}
-                          Berries
+                          {item.line_total} Berries
                         </div>
                       </li>
                     ))}

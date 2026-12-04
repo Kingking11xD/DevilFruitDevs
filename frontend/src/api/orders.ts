@@ -1,24 +1,30 @@
-
 import { apiRequest } from "./client";
+
+export type OrderStatus =
+  | "placed"
+  | "preparing"
+  | "ready"
+  | "out_for_delivery"
+  | "delivered"
+  | "cancelled";
 
 export interface OrderItem {
   menu_item_id: number;
   name: string;
-  unit_price?: number;
-  price?: number;
+  unit_price: number;
   quantity: number;
   line_total: number;
 }
 
 export interface Order {
   id: number;
-  customer_id: number | string;
-  customer_name?: string;
+  customer_id: number;
+  customer_name: string;
   restaurant_id: number;
-  restaurant_name?: string;
-  source_cart_id?: number;
-  status: string;
-  items: Record<string, OrderItem> | OrderItem[];
+  restaurant_name: string;
+  source_cart_id: number;
+  status: OrderStatus;
+  items: OrderItem[];
   subtotal: number;
   total: number;
   delivery_address: string;

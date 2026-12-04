@@ -4,19 +4,25 @@ export interface Driver {
   active: boolean;
 }
 
+export type DeliveryStatus =
+  | "pending"
+  | "assigned"
+  | "out_for_delivery"
+  | "delivered";
+
+export type DeliveryStatusUpdateValue = "out_for_delivery" | "delivered";
+
 export interface Delivery {
   id: number;
   order_id: number;
   driver_id: number | null;
-  status: string;
+  status: DeliveryStatus;
 }
 
 export interface DriverAssignment {
   driver_id: number;
 }
 
-export type DeliveryStatus = "out_for_delivery" | "delivered";
-
 export interface DeliveryStatusUpdate {
-  status: DeliveryStatus;
+  status: DeliveryStatusUpdateValue;
 }

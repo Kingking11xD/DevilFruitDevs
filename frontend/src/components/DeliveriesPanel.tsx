@@ -1,6 +1,6 @@
 // src/components/DeliveriesPanel.tsx
 import { useEffect, useState, FormEvent } from "react";
-import { Delivery, DeliveryStatus, Driver } from "../types/delivery";
+import { Delivery, DeliveryStatusUpdateValue, Driver } from "../types/delivery";
 import {
   assignDriverToDelivery,
   createDeliveryForOrder,
@@ -120,7 +120,7 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
     }
   };
 
-  const handleStatusUpdate = async (nextStatus: DeliveryStatus) => {
+  const handleStatusUpdate = async (nextStatus: DeliveryStatusUpdateValue) => {
     if (!isAdmin || !activeDelivery) return;
 
     setLoading(true);

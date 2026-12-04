@@ -1,9 +1,10 @@
-
+// src/components/StaffOrdersPanel.tsx
 import { useEffect, useState } from "react";
 import {
   cancelOrder,
   fetchManagedOrders,
   Order,
+  OrderStatus,
   updateOrderStatus,
 } from "../api/orders";
 
@@ -12,9 +13,8 @@ interface StaffOrdersPanelProps {
   isAdmin: boolean;
 }
 
-const NEXT_STATUS_ACTION: Record<
-  string,
-  { next: "preparing" | "ready"; label: string } | undefined
+const NEXT_STATUS_ACTION: Partial<
+  Record<OrderStatus, { next: "preparing" | "ready"; label: string }>
 > = {
   placed: { next: "preparing", label: "🍳 Start Preparing" },
   preparing: { next: "ready", label: "✅ Mark Ready" },
@@ -30,6 +30,8 @@ export default function StaffOrdersPanel({
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState<string | null>(null);
+
+  const isBusy = busyOrderId !== null;
 
   useEffect(() => {
     if (!token.trim()) {
@@ -67,6 +69,7 @@ export default function StaffOrdersPanel({
     orderId: number,
     nextStatus: "preparing" | "ready"
   ) => {
+    if (isBusy) return;
     setBusyOrderId(orderId);
     setError(null);
     try {
@@ -84,6 +87,7 @@ export default function StaffOrdersPanel({
   };
 
   const handleAdminCancel = async (orderId: number) => {
+    if (isBusy) return;
     setBusyOrderId(orderId);
     setError(null);
     try {
@@ -164,14 +168,15 @@ export default function StaffOrdersPanel({
           <button
             type="button"
             onClick={() => setRefresh((prev) => prev + 1)}
-            disabled={loading}
+            disabled={loading || isBusy}
             style={{
               backgroundColor: "#3e2723",
               color: "#ffd700",
               border: "2px solid #8b0000",
               borderRadius: "4px",
               padding: "0.6rem 1.1rem",
-              cursor: "pointer",
+              cursor: loading || isBusy ? "not-allowed" : "pointer",
+              opacity: loading || isBusy ? 0.65 : 1,
               fontWeight: "bold",
               fontFamily: "inherit",
             }}
@@ -204,12 +209,8 @@ export default function StaffOrdersPanel({
 
       <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
         {visibleOrders.map((order) => {
-          const itemsList = Array.isArray(order.items)
-            ? order.items
-            : Object.values(order.items);
-          const statusLower = order.status.toLowerCase();
-          const nextAction = NEXT_STATUS_ACTION[statusLower];
-          const canAdminCancel = isAdmin && statusLower === "placed";
+          const nextAction = NEXT_STATUS_ACTION[order.status];
+          const canAdminCancel = isAdmin && order.status === "placed";
 
           return (
             <div
@@ -238,16 +239,12 @@ export default function StaffOrdersPanel({
                   <strong style={{ fontSize: "1.15rem", color: "#8b0000" }}>
                     Order #{order.id}
                   </strong>
-                  {order.restaurant_name && (
-                    <span style={{ marginLeft: "0.5rem", fontWeight: 700 }}>
-                      @ {order.restaurant_name}
-                    </span>
-                  )}
-                  {order.customer_name && (
-                    <span style={{ marginLeft: "0.5rem", color: "#555" }}>
-                      ({order.customer_name})
-                    </span>
-                  )}
+                  <span style={{ marginLeft: "0.5rem", fontWeight: 700 }}>
+                    @ {order.restaurant_name}
+                  </span>
+                  <span style={{ marginLeft: "0.5rem", color: "#555" }}>
+                    ({order.customer_name})
+                  </span>
                   <div style={{ fontSize: "0.85rem", color: "#555", marginTop: "0.2rem" }}>
                     {new Date(order.created_at).toLocaleString()} • 📍{" "}
                     {order.delivery_address}
@@ -257,7 +254,7 @@ export default function StaffOrdersPanel({
                 <span
                   style={{
                     backgroundColor:
-                      statusLower === "cancelled" ? "#c62828" : "#3e2723",
+                      order.status === "cancelled" ? "#c62828" : "#3e2723",
                     color: "#ffd700",
                     padding: "0.25rem 0.75rem",
                     borderRadius: "4px",
@@ -272,7 +269,7 @@ export default function StaffOrdersPanel({
               </div>
 
               <ul style={{ listStyle: "none", padding: 0, margin: "0 0 1rem 0" }}>
-                {itemsList.map((item) => (
+                {order.items.map((item) => (
                   <li
                     key={item.menu_item_id}
                     style={{
@@ -284,11 +281,7 @@ export default function StaffOrdersPanel({
                     <span>
                       <strong>{item.quantity}x</strong> {item.name}
                     </span>
-                    <span>
-                      {item.line_total ||
-                        (item.unit_price ?? item.price ?? 0) * item.quantity}{" "}
-                      Berries
-                    </span>
+                    <span>{item.line_total} Berries</span>
                   </li>
                 ))}
               </ul>
@@ -312,7 +305,7 @@ export default function StaffOrdersPanel({
                   {nextAction && (
                     <button
                       type="button"
-                      disabled={busyOrderId === order.id}
+                      disabled={isBusy}
                       onClick={() =>
                         handleAdvanceStatus(order.id, nextAction.next)
                       }
@@ -322,7 +315,8 @@ export default function StaffOrdersPanel({
                         border: "2px solid #1b5e20",
                         borderRadius: "4px",
                         padding: "0.5rem 1rem",
-                        cursor: "pointer",
+                        cursor: isBusy ? "not-allowed" : "pointer",
+                        opacity: isBusy ? 0.65 : 1,
                         fontWeight: "bold",
                         fontFamily: "inherit",
                       }}
@@ -334,7 +328,7 @@ export default function StaffOrdersPanel({
                   {canAdminCancel && (
                     <button
                       type="button"
-                      disabled={busyOrderId === order.id}
+                      disabled={isBusy}
                       onClick={() => handleAdminCancel(order.id)}
                       style={{
                         backgroundColor: "#8b0000",
@@ -342,7 +336,8 @@ export default function StaffOrdersPanel({
                         border: "2px solid #3e2723",
                         borderRadius: "4px",
                         padding: "0.5rem 1rem",
-                        cursor: "pointer",
+                        cursor: isBusy ? "not-allowed" : "pointer",
+                        opacity: isBusy ? 0.65 : 1,
                         fontWeight: "bold",
                         fontFamily: "inherit",
                       }}
@@ -353,7 +348,7 @@ export default function StaffOrdersPanel({
                     </button>
                   )}
 
-                  {statusLower === "ready" && (
+                  {order.status === "ready" && (
                     <span style={{ fontSize: "0.9rem", fontStyle: "italic", color: "#00695c", fontWeight: 600 }}>
                       Ready for Snail Delivery dispatch
                     </span>
