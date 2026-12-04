@@ -2,7 +2,9 @@
 
 | Student(s) | File | Path | Provenance label | AI tool, purpose, and influence | Validation |
 | --- | --- | --- | --- | --- | --- |
-| Keenan | Docker setup | `docs/milestone3/` | AI-ASSISTED | Codex advised and assisted with the Docker setup. | Keenan built, reviewed, and verified. |
+| Keenan | Report service and tests | `app/services/report_service.py`, `tests/test_report_service.py`, `tests/test_report_routes.py` | AI-ASSISTED | Codex bugfixed report_service.py and assisted with tests. | All 15 report tests passed in the M3 backend image. |
+| Keenan | Report routes and response models | `app/api/routes/reports.py`, `app/schemas/report.py` | AI-ASSISTED | Codex helped define the fields each returns. | Route tests checked the returned data and rejected signed-out users and non-admins. |
+| Keenan | Docker setup | `docs/milestone3/Dockerfile.backend`, `docs/milestone3/Dockerfile.frontend`, `docs/milestone3/docker-compose.yml` | AI-ASSISTED | Codex helped set up the two images and connect them with Compose. | Reloaded both exported images and confirmed their IDs matched the tested images. |
 | Keenan | Docker README | `docs/milestone3/README.md` | AI-GENERATED | Codex generated the Docker setup instructions. | Keenan checked against the Docker configuration, demo credentials and tested commands and also simplified it. |
 | Keenan | Frontend build CI | `.github/workflows/python-app.yml`, `frontend/package-lock.json`, `frontend/README.md`, `README.md` | AI-ASSISTED | Codex added a Node.js 24 frontend build job, checked the npm-generated lockfile and updated the setup instructions to use npm ci. | Clean npm ci and npm run build passed in a temporary copy on local Node.js 26. Workflow YAML, triggers and Linux dependency entries checked. GitHub's Ubuntu/Node.js 24 run is pending push. |
 | Keenan | Frontend README | `frontend/README.md` | AI-GENERATED | Codex replaced the Vite template with setup commands, customer and management flows, session behaviour and the build command. | Checked against package scripts, proxy/CORS settings and the verified browser flows. Frontend build passed. |
@@ -16,7 +18,7 @@
 | Keenan | test_customer_profile.py | `tests/test_customer_profile.py` | AI-ASSISTED | Codex helped write and simplify profile API tests. | Ran the full test suite. All 59 tests passed. Reviewed test logic. |
 | Keenan | test_register_customer.py | `tests/test_register_customer.py` | AI-ASSISTED | Codex assisted with registration API tests. | Ran the full test suite. All 55 tests passed. Reviewed test logic. |
 | Keenan | test_auth.py | `tests/test_auth.py` | AI-ASSISTED | Codex assisted with sign-in tests and updated them for random session tokens, expiry, inactive accounts and cleared sessions. | Ran the full test suite. All 55 tests passed. Reviewed test logic. |
-| Keenan | m3-design.md | `docs/m2-design.md` | AI-ASSISTED | Recorded shared design decisions. Codex wrote the final documentation. | Reviewed against project requirements and team decisions. |
+| Keenan | m3-design.md | `docs/m3-design.md` | AI-ASSISTED | Recorded shared design decisions. Codex wrote the final documentation. | Reviewed against project requirements and team decisions. |
 | Keenan | m2-design.md | `docs/m2-design.md` | AI-ASSISTED | Recorded shared design decisions. Codex wrote the final documentation. | Reviewed against project requirements and team decisions. |
 | Keenan | m1-design.md | `docs/m1-design.md` | AI-ASSISTED | Recorded shared design decisions. Codex wrote the final documentation. | Reviewed against project requirements and team decisions. |
 | Keenan | epic.md | `.github/ISSUE_TEMPLATE/epic.md` | AI-GENERATED | Codex drafted the template based on Lecture 6. | Reviewed against Lecture 6 and checked the template structure. |
