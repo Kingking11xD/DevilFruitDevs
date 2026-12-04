@@ -29,7 +29,7 @@ Password for all three accounts: **`milestone3demo`**
 | --- | --- | --- |
 | `goku@email.com` | Customer | Cart, checkout and order history. Saved address: `123 Capsule Street`. |
 | `vegeta@email.com` | Restaurant staff | Restaurant 1, Sushi kawa, and its menu. |
-| `bulma@email.com` | Admin | All restaurants and menus; deliveries and reports when integrated. |
+| `bulma@email.com` | Admin | All restaurants, menus, deliveries and reports. |
 
 Sign in through **Captain's Log**. Staff and admins can enable **Fleet Admiral
 Mode** under **Find Grub**. Register a separate customer to try registration or
@@ -40,10 +40,11 @@ Swagger uses a separate sign-in: call `POST /auth/login`, then paste the returne
 
 ## Try the app
 
-1. Sign in as Goku and open a restaurant's menu under Find Grub.
-2. Add an available item. Open Ship's Cargo to change quantities and check out.
-3. Open Log Book to see the saved order.
-4. Sign in as Vegeta or Bulma to try restaurant and menu management.
+1. **Goku (customer):** In **Find Grub**, open Sushi kawa and add one Margherita Pizza and one Pepperoni Pizza. Check out in **Ship's Cargo** for 3400 Berries. In **Log Book**, the number after **Log #** is your order ID.
+2. **Vegeta (staff):** In **Tavern Orders**, find that order. Select **Start Preparing**, then **Mark Ready**.
+3. **Bulma (admin):** In **Snail Delivery**, enter the order ID and select **Chart Delivery (Admiral)**. Choose an active driver, then select **Assign Courier**, **Dispatch Snail** and **Complete Delivery**.
+4. In **Fleet Reports**, select **Refresh Ledger**. On fresh demo data, expect one delivered order, 3400 Berries in revenue for Sushi kawa and one of each pizza.
+5. To check cancellation, place a second order as Goku and cancel it in **Log Book** before preparation. Refresh **Fleet Reports** as Bulma. The cancelled count increases by one and the revenue and item totals stay the same.
 
 ## Stop and restart
 
@@ -56,7 +57,7 @@ docker compose up -d --no-build --pull never --wait --wait-timeout 120
 
 Accounts and orders stay saved in a Docker volume. Loading a newer image does not
 reset existing data. Refreshing the website or restarting the backend requires
-signing in again.
+signing in again. After restart, check the same order in Goku's Log Book and the same totals in Bulma's Fleet Reports.
 
 ## Reset demo data
 

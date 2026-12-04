@@ -15,7 +15,7 @@ Extend **Checkout -> Order -> Delivery -> Completion -> Reports** through the fr
 | Keenan | Reports, Docker and release |
 | Leo | Frontend integration |
 
-Aim for one PR per work area. Everyone tests their changes, documents their interfaces and updates provenance. Docker work can start alongside the backend.
+Everyone tests their changes, documents their interfaces and updates provenance.
 
 ## Accounts and permissions
 
@@ -64,7 +64,7 @@ Keep M2 response codes. Use 201 for creation, 200 for reads and updates, 401 for
 
 ## Integration and testing
 
-Show customers their order status, delivery and cancellation option while eligible. Show staff and admins the actions their role allows. Send auth headers and refresh after an update or conflict. Use relative API URLs through Vite locally and the frontend proxy to `http://backend:8000` in Docker.
+Show customers their order status, delivery and cancellation option while eligible. Show staff and admins the actions their role allows. The frontend sends auth headers and shows the order or delivery returned after a successful update. If there is a conflict, it shows the error. Staff or admins can refresh the order queue or look up the delivery again. Use relative API URLs through Vite locally and the frontend proxy to `http://backend:8000` in Docker.
 
 - Automate checkout through delivery and verify the reports. Cover permissions, skipped steps, late cancellation, empty reports and tied item totals.
 - Send two simultaneous delivery requests for one ready order. Expect one 201 and one 409. A failed completion save must leave both records out for delivery.
