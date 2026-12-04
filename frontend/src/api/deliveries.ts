@@ -1,5 +1,10 @@
 import { apiRequest } from "./client";
-import { Delivery, Driver, DriverAssignment } from "../types/delivery";
+import {
+  Delivery,
+  DeliveryStatusUpdate,
+  Driver,
+  DriverAssignment,
+} from "../types/delivery";
 
 export function createDeliveryForOrder(
   orderId: number,
@@ -34,6 +39,21 @@ export function assignDriverToDelivery(
 ): Promise<Delivery> {
   return apiRequest<Delivery>(
     `/deliveries/${deliveryId}/driver`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    },
+    token
+  );
+}
+
+export function updateDeliveryStatus(
+  deliveryId: number,
+  payload: DeliveryStatusUpdate,
+  token?: string
+): Promise<Delivery> {
+  return apiRequest<Delivery>(
+    `/deliveries/${deliveryId}/status`,
     {
       method: "PATCH",
       body: JSON.stringify(payload),

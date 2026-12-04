@@ -14,3 +14,9 @@ export interface Delivery {
 export interface DriverAssignment {
   driver_id: number;
 }
+
+export type DeliveryStatus = "out_for_delivery" | "delivered";
+
+export interface DeliveryStatusUpdate {
+  status: DeliveryStatus;
+}
