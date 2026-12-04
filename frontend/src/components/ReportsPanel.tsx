@@ -13,7 +13,14 @@ interface ReportsPanelProps {
 export default function ReportsPanel({ token }: ReportsPanelProps) {
   const [revenue, setRevenue] = useState<RestaurantRevenue[]>([]);
   const [topItems, setTopItems] = useState<TopItem[]>([]);
-  const [orderCounts, setOrderCounts] = useState<OrderCounts>({});
+  const [orderCounts, setOrderCounts] = useState<OrderCounts>({
+    placed: 0,
+    preparing: 0,
+    ready: 0,
+    out_for_delivery: 0,
+    delivered: 0,
+    cancelled: 0,
+  });
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

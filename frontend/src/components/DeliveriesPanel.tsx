@@ -1,10 +1,12 @@
+// src/components/DeliveriesPanel.tsx
 import { useEffect, useState, FormEvent } from "react";
-import { Delivery, Driver } from "../types/delivery";
+import { Delivery, DeliveryStatusUpdateValue, Driver } from "../types/delivery";
 import {
   assignDriverToDelivery,
   createDeliveryForOrder,
   fetchDrivers,
   fetchOrderDelivery,
+  updateDeliveryStatus,
 } from "../api/deliveries";
 
 interface DeliveriesPanelProps {
@@ -118,7 +120,37 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
     }
   };
 
+  const handleStatusUpdate = async (nextStatus: DeliveryStatusUpdateValue) => {
+    if (!isAdmin || !activeDelivery) return;
+
+    setLoading(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await updateDeliveryStatus(
+        activeDelivery.id,
+        { status: nextStatus },
+        token
+      );
+      setActiveDelivery(updated);
+      if (nextStatus === "out_for_delivery") {
+        setMessage(`Dispatch #${updated.id} is now out for delivery!`);
+      } else {
+        setMessage(
+          `Dispatch #${updated.id} and Order #${updated.order_id} marked as delivered!`
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not update delivery status"
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const activeDrivers = drivers.filter((d) => d.active);
+  const deliveryStatusLower = activeDelivery?.status.toLowerCase() ?? "";
 
   const primaryButtonStyle = {
     backgroundColor: "#8b0000",
@@ -144,9 +176,21 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
     boxShadow: "2px 2px 0px rgba(0,0,0,0.4)",
   };
 
+  const completeButtonStyle = {
+    backgroundColor: "#2e7d32",
+    color: "#fff",
+    border: "2px solid #1b5e20",
+    borderRadius: "4px",
+    padding: "0.7rem 1.25rem",
+    cursor: "pointer",
+    fontWeight: "bold" as const,
+    fontFamily: "inherit",
+    boxShadow: "2px 2px 0px rgba(0,0,0,0.35)",
+  };
+
   return (
     <div>
-      {/* Order Delivery Lookup & Admin Creation */}
+      {/* Order Delivery Lookup & Admin Workflow */}
       <section
         style={{
           border: "3px dashed #8b0000",
@@ -250,8 +294,10 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
               </strong>
               <span
                 style={{
-                  backgroundColor: "#3e2723",
-                  color: "#ffd700",
+                  backgroundColor:
+                    deliveryStatusLower === "delivered" ? "#2e7d32" : "#3e2723",
+                  color:
+                    deliveryStatusLower === "delivered" ? "#fff" : "#ffd700",
                   padding: "0.2rem 0.7rem",
                   borderRadius: "4px",
                   fontWeight: "bold",
@@ -260,7 +306,7 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
                   border: "1px solid #ffd700",
                 }}
               >
-                {activeDelivery.status}
+                {activeDelivery.status.replace(/_/g, " ")}
               </span>
             </div>
 
@@ -271,7 +317,8 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
               </span>
             </div>
 
-            {isAdmin && activeDelivery.status === "pending" && (
+            {/* Step 1: Pending -> Assign Driver */}
+            {isAdmin && deliveryStatusLower === "pending" && (
               <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px dashed #a67b5b" }}>
                 {activeDrivers.length > 0 ? (
                   <form
@@ -306,6 +353,50 @@ export default function DeliveriesPanel({ token, isAdmin }: DeliveriesPanelProps
                     No active couriers available at port.
                   </p>
                 )}
+              </div>
+            )}
+
+            {/* Step 2: Assigned -> Dispatch (Out for Delivery) */}
+            {isAdmin && deliveryStatusLower === "assigned" && (
+              <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px dashed #a67b5b" }}>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleStatusUpdate("out_for_delivery")}
+                  style={adminButtonStyle}
+                >
+                  🐌 Dispatch Snail (Out for Delivery)
+                </button>
+              </div>
+            )}
+
+            {/* Step 3: Out for Delivery -> Complete (Delivered) */}
+            {isAdmin && deliveryStatusLower === "out_for_delivery" && (
+              <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px dashed #a67b5b" }}>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleStatusUpdate("delivered")}
+                  style={completeButtonStyle}
+                >
+                  🏁 Complete Delivery (Mark Delivered)
+                </button>
+              </div>
+            )}
+
+            {/* Step 4: Delivered */}
+            {deliveryStatusLower === "delivered" && (
+              <div
+                style={{
+                  marginTop: "0.85rem",
+                  paddingTop: "0.75rem",
+                  borderTop: "1px dashed #a67b5b",
+                  color: "#1b5e20",
+                  fontWeight: "bold",
+                  fontSize: "0.95rem",
+                }}
+              >
+                ✅ Booty delivered! Both dispatch and order are complete.
               </div>
             )}
           </div>
