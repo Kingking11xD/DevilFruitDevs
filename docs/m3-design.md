@@ -1,8 +1,8 @@
 # M3 Design
 
-Version: V1
+Version: V2
 
-Last updated: November 26, 2026
+Last updated: December 4, 2026
 
 Extend **Checkout -> Order -> Delivery -> Completion -> Reports** through the frontend and API. Keep the M2 customer flow, FastAPI backend, React frontend and JSON storage.
 
@@ -10,10 +10,10 @@ Extend **Checkout -> Order -> Delivery -> Completion -> Reports** through the fr
 
 | Person | Work |
 | --- | --- |
-| Unassigned | Orders and reliability |
-| Unassigned | Deliveries |
-| Unassigned | Reports, Docker and release |
-| Unassigned | Frontend integration |
+| Leyla | Orders and reliability |
+| Ansella | Deliveries |
+| Keenan | Reports, Docker and release |
+| Leo | Frontend integration |
 
 Aim for one PR per work area. Everyone tests their changes, documents their interfaces and updates provenance. Docker work can start alongside the backend.
 
